@@ -432,6 +432,7 @@
   let activeTimer = null;
   let audioCtx = null;
   let speechToken = 0;
+  let activeWordAudio = null;
 
   const ROUTES = ['home', 'library', 'practice', 'mistakes', 'stats', 'session'];
   const NAV_ITEMS = [
@@ -1130,7 +1131,7 @@
               '<button type="button" class="switch" role="switch" aria-checked="' + (s.sound ? 'true' : 'false') + '" aria-label="音效与自动朗读" data-action="toggle-setting" data-key="sound"></button>' +
             '</div>' +
             '<div class="setting-row" style="margin-top:16px">' +
-              '<div class="setting-label"><strong>朗读口音</strong><span>优先选择对应口音的英语语音；没有时自动回退到可用语音。</span></div>' +
+              '<div class="setting-label"><strong>朗读口音</strong><span>优先播放词典自然发音，英式、美式可选；断网时自动切换为浏览器语音。</span></div>' +
               '<div class="segmented" role="group" aria-label="朗读口音">' +
                 '<button type="button" class="seg-btn' + (s.accent === 'uk' ? ' is-active' : '') + '" data-action="set-accent" data-accent="uk" aria-pressed="' + (s.accent === 'uk' ? 'true' : 'false') + '">英式</button>' +
                 '<button type="button" class="seg-btn' + (s.accent === 'us' ? ' is-active' : '') + '" data-action="set-accent" data-accent="us" aria-pressed="' + (s.accent === 'us' ? 'true' : 'false') + '">美式</button>' +
@@ -1242,33 +1243,86 @@
 
   let lastAutoSpoken = '';
 
-  function speak(text) {
-    const value = String(text || '').trim();
-    if (!value) return;
+  function dictionaryAudioUrl(word, accent) {
+    const type = accent === 'us' ? 2 : 1;
+    const query = encodeURIComponent(word).replace(/'/g, '%27');
+    return 'https://dict.youdao.com/dictvoice?audio=' + query + '&type=' + type;
+  }
+
+  function stopWordAudio() {
+    const audio = activeWordAudio;
+    activeWordAudio = null;
+    if (!audio) return;
+    try {
+      audio.pause();
+      audio.currentTime = 0;
+    } catch (err) { /* ignore audio errors */ }
+  }
+
+  function speakWithSystemVoice(value, lang, token, notifyOnFailure) {
+    if (token !== speechToken) return;
     if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
-      showToast('当前浏览器不支持语音朗读，建议使用 Chrome 或 Edge', 'info');
+      if (notifyOnFailure) showToast('发音加载失败，请检查网络后再试', 'info');
       return;
     }
     try {
       window.speechSynthesis.cancel();
       const speech = new SpeechSynthesisUtterance(value);
-      const accent = state.settings.accent === 'us' ? 'en-US' : 'en-GB';
-      speech.lang = accent;
-      speech.rate = 0.9;
+      speech.lang = lang;
+      speech.rate = 0.92;
       speech.pitch = 1;
       const voices = window.speechSynthesis.getVoices() || [];
-      const exact = voices.find((voice) => String(voice.lang || '').replace('_', '-').toLowerCase() === accent.toLowerCase());
-      const fallback = voices.find((voice) => /^en[-_]/i.test(String(voice.lang || '')) && (state.settings.accent === 'us' ? /US/i.test(voice.lang) : /GB|UK/i.test(voice.lang))) ||
+      const exact = voices.find((voice) => String(voice.lang || '').replace('_', '-').toLowerCase() === lang.toLowerCase());
+      const preferred = state.settings.accent === 'us' ? /US/i : /GB|UK/i;
+      const fallback = voices.find((voice) => /^en[-_]/i.test(String(voice.lang || '')) && preferred.test(voice.lang)) ||
         voices.find((voice) => /^en[-_]/i.test(String(voice.lang || '')));
       if (exact || fallback) speech.voice = exact || fallback;
-      speechToken++;
+      speech.onerror = () => {
+        if (token === speechToken && notifyOnFailure) showToast('发音播放失败，请检查网络或浏览器语音权限', 'info');
+      };
       window.speechSynthesis.speak(speech);
     } catch (err) {
-      showToast('朗读失败，请检查浏览器的语音权限', 'info');
+      if (notifyOnFailure) showToast('发音播放失败，请检查网络或浏览器语音权限', 'info');
+    }
+  }
+
+  function speak(text) {
+    const value = String(text || '').trim();
+    if (!value) return;
+    cancelSpeech();
+    const token = speechToken;
+    const isUS = state.settings.accent === 'us';
+    const lang = isUS ? 'en-US' : 'en-GB';
+    const url = dictionaryAudioUrl(value, isUS ? 'us' : 'uk');
+    let handled = false;
+    const useSystemVoice = (notify) => {
+      if (handled || token !== speechToken) return;
+      handled = true;
+      speakWithSystemVoice(value, lang, token, notify);
+    };
+    try {
+      const audio = new Audio(url);
+      audio.preload = 'auto';
+      activeWordAudio = audio;
+      audio.addEventListener('error', () => {
+        if (activeWordAudio === audio) activeWordAudio = null;
+        useSystemVoice(true);
+      }, { once: true });
+      const playback = audio.play();
+      if (playback && typeof playback.catch === 'function') {
+        playback.catch((err) => {
+          if (token !== speechToken) return;
+          if (activeWordAudio === audio) activeWordAudio = null;
+          useSystemVoice(!(err && err.name === 'NotAllowedError'));
+        });
+      }
+    } catch (err) {
+      useSystemVoice(true);
     }
   }
 
   function cancelSpeech() {
+    stopWordAudio();
     try {
       if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     } catch (err) { /* ignore */ }
@@ -1771,11 +1825,10 @@
     };
     activeSession = session;
     lastAutoSpoken = '';
-    if (parseRoute() === 'session') {
-      enterSessionView(session);
-    } else {
-      location.hash = '#/session';
-    }
+    if (parseRoute() !== 'session') location.hash = '#/session';
+    // Enter the session synchronously so the first pronunciation starts inside
+    // the button-click gesture; mobile browsers may block audio played later.
+    enterSessionView(session);
   }
 
   function enterSessionView(session) {
