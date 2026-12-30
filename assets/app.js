@@ -7,6 +7,13 @@
 
   const WORDS = Array.isArray(window.CIJIE_DATA) ? window.CIJIE_DATA : [];
   const WORD_BY_ID = new Map(WORDS.map((w) => [w.id, w]));
+  const BOOKS = Array.isArray(window.CIJIE_BOOKS) ? window.CIJIE_BOOKS : [];
+  const BOOK_BY_ID = new Map(BOOKS.map((book) => [book.id, book]));
+  const WORD_BY_TEXT = new Map();
+  WORDS.forEach((word) => {
+    const key = String(word.w || '').toLowerCase();
+    if (key && !WORD_BY_TEXT.has(key)) WORD_BY_TEXT.set(key, word);
+  });
   const STORE_KEY = 'cijie-cet-profile-v1';
   const XP_PER_LEVEL = 120;
   const REVIEW_INTERVALS = [0, 1, 2, 4, 7, 15, 30, 60];
@@ -76,6 +83,10 @@
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.2"/><circle cx="12" cy="7.8" r=".9" fill="currentColor" stroke="none"/>',
     sparkles: '<path d="m12 3 1.7 4.7L18.5 9.5l-4.8 1.8L12 16l-1.7-4.7L5.5 9.5l4.8-1.8z"/><path d="m18.5 15 .9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9z"/>',
     play: '<path d="M8.5 5.5v13l10-6.5z" fill="currentColor" stroke="none"/>',
+    pause: '<path d="M8.5 5.5v13M15.5 5.5v13"/>',
+    prev: '<path d="M6 5.5v13"/><path d="M18.5 6.5 9 12l9.5 5.5z" fill="currentColor" stroke="none"/>',
+    next: '<path d="M18 5.5v13"/><path d="M5.5 6.5 15 12l-9.5 5.5z" fill="currentColor" stroke="none"/>',
+    audiobook: '<path d="M4 6.8c2.9-.3 5.2.4 7.2 1.9v11.6c-2-1.5-4.3-2.2-7.2-1.9z"/><path d="M20 6.8c-2.9-.3-5.2.4-7.2 1.9v11.6c2-1.5 4.3-2.2 7.2-1.9z"/><path d="M6.8 10.7h1.8M6.8 13.9h1.8M15.6 10.7h1.8M15.6 13.9h1.8"/>',
     refresh: '<path d="M20 7.5v5h-5"/><path d="M4.5 16.5v-5h5"/><path d="M6.6 8.3a7 7 0 0 1 11.6-1.8L20 12.5"/><path d="M17.4 15.7a7 7 0 0 1-11.6 1.8L3.5 11.5"/>',
     lock: '<rect x="4.5" y="10" width="15" height="10.5" rx="2.2"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10"/>'
   };
@@ -187,6 +198,7 @@
       progress: {},
       best: { timed: 0, survival: 0 },
       modeStats: {},
+      books: {},
       settings: { level: 'all', dailyNew: 10, accent: 'uk', sound: true }
     };
   }
@@ -258,6 +270,24 @@
           xp: clampInt(m.xp, 0, 100000000, 0)
         };
         if (row.sessions > 0 || row.answered > 0) out.modeStats[mode] = row;
+      }
+    }
+    out.books = {};
+    if (raw.books && typeof raw.books === 'object') {
+      for (const book of BOOKS) {
+        const saved = raw.books[book.id];
+        if (!saved || typeof saved !== 'object') continue;
+        const lineIds = new Set(book.lines.map((line) => line.id));
+        const completed = Array.isArray(saved.completed)
+          ? Array.from(new Set(saved.completed.filter((lineId) => lineIds.has(lineId))))
+          : [];
+        const row = {
+          lastLine: clampInt(saved.lastLine, 0, Math.max(0, book.lines.length - 1), 0),
+          completed: completed,
+          quizBest: clampInt(saved.quizBest, 0, book.quiz.length, 0),
+          quizPassed: saved.quizPassed === true
+        };
+        if (row.lastLine > 0 || row.completed.length > 0 || row.quizBest > 0 || row.quizPassed) out.books[book.id] = row;
       }
     }
     return out;
@@ -424,6 +454,7 @@
   const ui = {
     route: 'home',
     library: { query: '', status: 'all', page: 1 },
+    reader: { quiz: null },
     modal: null,
     lastFocus: null,
     lastDay: todayStr()
@@ -433,17 +464,25 @@
   let audioCtx = null;
   let speechToken = 0;
   let activeWordAudio = null;
+  let bookPlayer = null;
+  let bookRaf = null;
+  const bookPrefs = { autoplay: true, rate: 1, showZh: true };
 
-  const ROUTES = ['home', 'library', 'practice', 'mistakes', 'stats', 'session'];
+  const ROUTES = ['home', 'library', 'audiobooks', 'reader', 'practice', 'mistakes', 'stats', 'session'];
   const NAV_ITEMS = [
     { id: 'home', label: '首页', short: '首页', icon: 'home' },
     { id: 'library', label: '单词词库', short: '词库', icon: 'book' },
+    { id: 'audiobooks', label: '有声书', short: '听书', icon: 'audiobook' },
     { id: 'practice', label: '练习场', short: '练词', icon: 'target' },
     { id: 'mistakes', label: '错题本', short: '错题', icon: 'rotate' },
     { id: 'stats', label: '学习数据', short: '数据', icon: 'chart' }
   ];
 
   function formatNumber(n) { return Number(n || 0).toLocaleString('en-US'); }
+
+  function navIsActive(id) {
+    return ui.route === id || (id === 'audiobooks' && ui.route === 'reader');
+  }
 
   function greeting() {
     const h = new Date().getHours();
@@ -457,6 +496,11 @@
   function parseRoute() {
     const raw = String(location.hash || '').replace(/^#\/?/, '').split('?')[0].split('/')[0];
     return ROUTES.indexOf(raw) >= 0 ? raw : 'home';
+  }
+
+  function activeBookId() {
+    const parts = String(location.hash || '').replace(/^#\/?/, '').split('?')[0].split('/');
+    return parts.length > 1 ? decodeURIComponent(parts[1] || '') : '';
   }
 
   function navigate(route) {
@@ -496,7 +540,7 @@
       '</a>' +
       '<div><p class="nav-label">LEARN</p><nav class="side-nav" aria-label="主导航">' +
         NAV_ITEMS.map((item) => (
-          '<a class="nav-item' + (ui.route === item.id ? ' is-active' : '') + '" href="#/' + item.id + '"' + (ui.route === item.id ? ' aria-current="page"' : '') + '>' +
+          '<a class="nav-item' + (navIsActive(item.id) ? ' is-active' : '') + '" href="#/' + item.id + '"' + (navIsActive(item.id) ? ' aria-current="page"' : '') + '>' +
             icon(item.icon) + '<span>' + item.label + '</span>' +
             (item.id === 'mistakes' && counts.wrong > 0 ? '<span class="nav-badge">' + counts.wrong + '</span>' : '') +
             '<span class="nav-dot"></span>' +
@@ -533,7 +577,7 @@
 
     const bottom = $('#bottomNav');
     bottom.innerHTML = NAV_ITEMS.map((item) => (
-      '<a class="bottom-item' + (ui.route === item.id ? ' is-active' : '') + '" href="#/' + item.id + '"' + (ui.route === item.id ? ' aria-current="page"' : '') + '>' +
+      '<a class="bottom-item' + (navIsActive(item.id) ? ' is-active' : '') + '" href="#/' + item.id + '"' + (navIsActive(item.id) ? ' aria-current="page"' : '') + '>' +
         icon(item.icon) + '<span>' + item.short + '</span>' +
         (item.id === 'mistakes' && counts.wrong > 0 ? '<span class="bottom-badge">' + (counts.wrong > 99 ? '99+' : counts.wrong) + '</span>' : '') +
       '</a>'
@@ -649,6 +693,24 @@
         '<div class="mode-grid">' + PRACTICE_IDS.map((id) => modeCardHtml(id, counts)).join('') + '</div>' +
       '</section>';
 
+    const levelBooks = BOOKS.filter((book) => level === 'all' || book.level === level);
+    const booksPromo = levelBooks.length
+      ? '<section class="home-books" aria-labelledby="homeBooksTitle">' +
+          '<div class="home-books-copy">' +
+            '<span class="home-books-kicker">' + icon('headphones', 'icon--sm') + ' NEW · 有声小剧场</span>' +
+            '<h2 id="homeBooksTitle">戴上耳机，把单词<span>听成</span>一个故事。</h2>' +
+            '<p>旁白和角色分角色朗读，英文原文、中文译文与高亮词逐句同步。听完还能做一组语境验收，看看这些词放回故事里你还认不认识。</p>' +
+            '<div class="home-books-foot"><a class="home-books-cta" href="#/audiobooks">打开有声书架' + icon('arrowRight', 'icon--sm') + '</a><span>' + levelBooks.length + ' 本短剧 · 多角色配音 · 词义验收</span></div>' +
+          '</div>' +
+          '<div class="home-books-art" aria-hidden="true">' +
+            levelBooks.slice(0, 3).map(function (book) {
+              return '<div class="hb-cover ab-theme--' + book.theme + '"><span class="hb-cover-level">CET-' + bookWordLevel(book) + '</span>' + bookCoverArt(book.motif) + '<strong>' + escapeHtml(book.zhTitle) + '</strong><small lang="en">' + escapeHtml(book.title) + '</small></div>';
+            }).join('') +
+            '<span class="hb-sound"><i></i><i></i><i></i><i></i><i></i></span>' +
+          '</div>' +
+        '</section>'
+      : '';
+
     const foot =
       '<div class="foot-strip">' +
         '<div class="facts">' +
@@ -659,7 +721,7 @@
         '<a href="#/stats">词库来源与许可 ' + icon('arrowUpRight', 'icon--sm') + '</a>' +
       '</div>';
 
-    return '<div class="page">' + hero + modes + foot + '</div>';
+    return '<div class="page">' + hero + modes + booksPromo + foot + '</div>';
   }
 
   function practicePageHtml() {
@@ -1146,7 +1208,7 @@
             '<div class="lan-status" id="lanStatus"><i></i><span>' + (publicHost ? '公网静态站点在线 · 可在手机或其他电脑打开' : '本机服务：检测中…') + '</span></div>' +
           '</div>' +
           '<div class="settings-group">' +
-            '<div class="settings-about"><span>词阶 CET4·6 <b>v1.0</b></span><span>共 <b>' + formatNumber(WORDS.length) + '</b> 词</span><span>数据源 <b>CETVocabulary</b></span><span>许可 <b>CC BY-NC-SA 4.0</b></span></div>' +
+            '<div class="settings-about"><span>词阶 CET4·6 <b>v1.1</b></span><span>共 <b>' + formatNumber(WORDS.length) + '</b> 词</span><span>数据源 <b>CETVocabulary</b></span><span>许可 <b>CC BY-NC-SA 4.0</b></span></div>' +
           '</div>' +
           (active ? '' : '') +
         '</div>' +
@@ -2178,14 +2240,843 @@
     }
   }
 
+  /* ----------------------------- Audiobooks ----------------------------- */
+
+  const READER_RATES = [0.8, 1, 1.2];
+  const BOOK_COVER_ART = {
+    clock: '<svg viewBox="0 0 220 170" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="152" cy="52" r="34"/><circle cx="152" cy="52" r="26" opacity=".35"/><path d="M152 32v22l12 7"/><path d="M152 11v8M152 85v8M112 52h8M184 52h8"/><path d="M30 132c22-10 42-9 62 1 20-10 40-11 62-1v14c-22-10-42-9-62 1-20-10-40-11-62-1z"/><path d="M92 133v14"/><path d="M130 100c-14 10-22 20-24 32"/></svg>',
+    train: '<svg viewBox="0 0 220 170" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="56" y="30" width="98" height="82" rx="15"/><path d="M56 80h98"/><rect x="70" y="43" width="28" height="24" rx="5"/><rect x="112" y="43" width="28" height="24" rx="5"/><circle cx="80" cy="115" r="9"/><circle cx="132" cy="115" r="9"/><path d="M30 140h160M48 150h124"/><path d="M174 60h12M174 74h20M16 92h18"/></svg>',
+    garden: '<svg viewBox="0 0 220 170" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M110 146V82"/><path d="M110 112c-22 0-34-12-38-30 22 0 35 12 38 30z"/><path d="M110 98c20-2 32-14 36-32-22 0-34 12-36 32z"/><circle cx="110" cy="58" r="20"/><circle cx="110" cy="58" r="9"/><path d="M110 38c-8-12-4-22 0-28 4 6 8 16 0 28z"/><path d="M132 52c10-10 20-12 28-10-4 8-12 16-28 10z"/><path d="M88 52c-10-10-20-12-28-10 4 8 12 16 28 10z"/><path d="M32 146h156"/></svg>',
+    lighthouse: '<svg viewBox="0 0 220 170" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M98 140 106 62h28l8 78"/><path d="M100 78h40M98 96h44"/><rect x="104" y="44" width="32" height="18" rx="4"/><path d="M120 30v14M84 44 30 26M156 44l54-18M84 58 34 78M156 58l50 20" opacity=".55"/><path d="M40 140c12-8 24-8 36 0s24 8 36 0 24-8 36 0 20 8 32 0"/><path d="M24 154c14-7 28-7 42 0s28 7 42 0 28-7 42 0 22 7 34 0" opacity=".45"/></svg>'
+  };
+
+  function bookCoverArt(motif) {
+    return '<div class="ab-art" aria-hidden="true">' + (BOOK_COVER_ART[motif] || BOOK_COVER_ART.clock) + '</div>';
+  }
+
+  function formatClockTime(seconds) {
+    const total = Math.max(0, Math.floor(Number(seconds) || 0));
+    return Math.floor(total / 60) + ':' + pad2(total % 60);
+  }
+
+  function formatBookDuration(seconds) {
+    const total = Math.max(1, Math.round(Number(seconds) || 0));
+    if (total < 60) return total + ' 秒';
+    const mins = Math.floor(total / 60);
+    const secs = total % 60;
+    return mins + ' 分' + (secs ? ' ' + secs + ' 秒' : '钟');
+  }
+
+  function bookWordLevel(book) {
+    return book && book.level === 'cet6' ? 6 : 4;
+  }
+
+  function findWordInBook(book, value) {
+    const key = String(value || '').toLowerCase();
+    if (!key) return null;
+    const preferred = book ? bookWordLevel(book) : null;
+    let fallback = null;
+    for (const word of WORDS) {
+      if (String(word.w || '').toLowerCase() !== key) continue;
+      if (word.l === preferred) return word;
+      if (!fallback) fallback = word;
+    }
+    return fallback || WORD_BY_TEXT.get(key) || null;
+  }
+
+  function emptyBookEntry() {
+    return { lastLine: 0, completed: [], quizBest: 0, quizPassed: false };
+  }
+
+  function bookEntry(bookId) {
+    if (!state.books) state.books = {};
+    return state.books[bookId] || emptyBookEntry();
+  }
+
+  function ensureBookEntry(bookId) {
+    if (!state.books) state.books = {};
+    if (!state.books[bookId]) state.books[bookId] = emptyBookEntry();
+    return state.books[bookId];
+  }
+
+  function avatarHtml(member, extraClass) {
+    const tone = member && member.tone ? member.tone : 'ink';
+    const label = member && member.name ? String(member.name).slice(0, 1) : '声';
+    return '<span class="cast-avatar cast-avatar--' + escapeAttr(tone) + (extraClass ? ' ' + extraClass : '') + '" aria-hidden="true">' + escapeHtml(label) + '</span>';
+  }
+
+  function bookTotalSeconds(book) {
+    return book.lines.reduce((sum, line) => sum + (Number(line.duration) || 0), 0);
+  }
+
+  function bookCardHtml(book) {
+    const entry = bookEntry(book.id);
+    const total = book.lines.length;
+    const done = entry.completed.length;
+    const pct = total ? Math.min(100, done / total * 100) : 0;
+    const passed = entry.quizPassed === true;
+    const finished = passed && done >= total;
+    const started = done > 0 || entry.lastLine > 0 || entry.quizBest > 0 || passed;
+    const statusText = finished ? '已读完' : started ? '继续听' : '开始听';
+    const statusIcon = finished ? 'check' : 'play';
+    const castNames = book.cast.map((member) => member.name).join(' · ');
+    return (
+      '<a class="ab-book ab-theme--' + book.theme + '" href="#/reader/' + escapeAttr(book.id) + '" aria-label="' + escapeAttr(book.zhTitle + '，' + statusText) + '">' +
+        '<div class="ab-cover">' +
+          '<span class="ab-level">CET-' + bookWordLevel(book) + '</span>' +
+          '<span class="ab-genre">' + escapeHtml(book.genre) + '</span>' +
+          bookCoverArt(book.motif) +
+          '<div class="ab-cover-title"><small lang="en">' + escapeHtml(book.title) + '</small><strong>' + escapeHtml(book.zhTitle) + '</strong></div>' +
+        '</div>' +
+        '<div class="ab-info">' +
+          '<div class="ab-info-head">' +
+            '<span class="ab-status' + (finished ? ' is-done' : '') + '">' + icon(statusIcon, 'icon--sm') + statusText + '</span>' +
+            '<span class="ab-len">' + total + ' 段 · ' + formatBookDuration(bookTotalSeconds(book)) + '</span>' +
+          '</div>' +
+          '<h3 lang="en">' + escapeHtml(book.title) + '</h3>' +
+          '<p>' + escapeHtml(book.summary) + '</p>' +
+          '<div class="ab-cast-preview">' +
+            '<span class="ab-avatars">' + book.cast.map((member) => avatarHtml(member, 'cast-avatar--mini')).join('') + '</span>' +
+            '<span>' + escapeHtml(castNames) + '</span>' +
+          '</div>' +
+          '<div class="ab-progress">' +
+            '<div class="ab-progress-track"><span style="width:' + pct.toFixed(2) + '%"></span></div>' +
+            '<div class="ab-progress-meta"><span>已听 ' + done + ' / ' + total + ' 段</span><span>' +
+              (passed ? '词义验收通过' : entry.quizBest > 0 ? '验收最佳 ' + entry.quizBest + ' / ' + book.quiz.length : '验收待完成') +
+            '</span></div>' +
+          '</div>' +
+        '</div>' +
+      '</a>'
+    );
+  }
+
+  function audiobooksPageHtml() {
+    const level = currentLevel();
+    const shown = BOOKS.filter((book) => level === 'all' || book.level === level);
+    const totalSeconds = shown.reduce((sum, book) => sum + bookTotalSeconds(book), 0);
+    const totalLines = shown.reduce((sum, book) => sum + book.lines.length, 0);
+    const doneLines = shown.reduce((sum, book) => sum + bookEntry(book.id).completed.length, 0);
+    const hero =
+      '<section class="ab-hero">' +
+        '<div class="ab-hero-copy">' +
+          '<p class="eyebrow">AUDIO THEATER · 有声小剧场</p>' +
+          '<h1>把单词，放进<span>故事</span>里。</h1>' +
+          '<p class="ab-hero-desc">戴上耳机，听旁白和角色把四六级词演给你听。一句英文、一句中文，声音走到哪里，词就亮到哪里——记单词，也可以像追一出短剧。</p>' +
+          '<div class="ab-hero-tags"><span>' + icon('audiobook', 'icon--sm') + ' 多角色配音</span><span>' + icon('sparkles', 'icon--sm') + ' 逐词高亮</span><span>' + icon('target', 'icon--sm') + ' 语境验收</span></div>' +
+        '</div>' +
+        '<div class="ab-hero-art" aria-hidden="true">' +
+          '<div class="ab-rings"><i></i><i></i><i></i></div>' +
+          '<div class="ab-hero-card">' +
+            '<span class="ab-hero-card-kicker">' + icon('headphones', 'icon--sm') + ' NOW PLAYING</span>' +
+            '<strong>双耳之间，<br>故事开场。</strong>' +
+            '<small>多角色配音 · 原声逐词同步</small>' +
+          '</div>' +
+        '</div>' +
+      '</section>';
+
+    const stats =
+      '<div class="ab-summary-row">' +
+        '<span><i></i>当前书架 <b>' + shown.length + '</b> 本短剧</span>' +
+        '<span><i></i>共 <b>' + totalLines + '</b> 段朗读 · ' + formatBookDuration(totalSeconds) + '</span>' +
+        '<span><i></i>已听完 <b>' + doneLines + '</b> 段</span>' +
+      '</div>';
+
+    const shelf =
+      '<section class="section ab-shelf" aria-labelledby="shelfTitle">' +
+        '<div class="section-head"><div><h2 id="shelfTitle">有声书架</h2><p>' + (shown.length
+          ? '当前范围是「' + LEVELS[level].full + '」。挑一本，从第一段开始听。'
+          : '当前范围暂时还没有有声书，去右上角切换学习范围看看。') + '</p></div><span class="ab-shelf-mark">IMMERSIVE VOCAB</span></div>' +
+        stats +
+        (shown.length
+          ? '<div class="ab-grid">' + shown.map(bookCardHtml).join('') + '</div>'
+          : '<div class="empty"><h3>这个范围还没有有声书</h3><p>把学习范围切回「全部」或另一个级别，就能看到全部有声短剧。</p></div>') +
+        '<div class="guide-strip ab-guide">' + icon('info') +
+          '<span><b>怎么玩？</b> 每本短剧由旁白和角色分角色朗读，目标词会带底色并随声音高亮。点目标词可以马上查释义、听单词；听完一段记一段，全部听完再做 4 道语境验收题。验收全部答对，本集才算真正读完。有声书进度单独保存在这台设备，不计入背词统计。</span>' +
+        '</div>' +
+      '</section>';
+
+    return '<div class="page ab-page">' + hero + shelf + '</div>';
+  }
+
+  function readerLineTokensHtml(line, book) {
+    const re = /[A-Za-z]+(?:['’][A-Za-z]+)*/g;
+    const targets = (book.targetWords || []).map((word) => String(word).toLowerCase());
+    let out = '';
+    let last = 0;
+    let tokenIndex = 0;
+    let match;
+    while ((match = re.exec(line.en)) !== null) {
+      out += escapeHtml(line.en.slice(last, match.index));
+      const lower = match[0].toLowerCase().replace(/’/g, "'");
+      const target = targets.find((word) => lower === word || lower.indexOf(word) === 0);
+      if (target) {
+        out += '<button type="button" class="rb-token rb-token--target" data-action="reader-word" data-word="' + escapeAttr(target) + '" data-token="' + tokenIndex + '" title="查看 ' + escapeAttr(target) + ' 的释义">' + escapeHtml(match[0]) + '</button>';
+      } else {
+        out += '<span class="rb-token" data-token="' + tokenIndex + '">' + escapeHtml(match[0]) + '</span>';
+      }
+      last = re.lastIndex;
+      tokenIndex++;
+    }
+    return out + escapeHtml(line.en.slice(last));
+  }
+
+  function readerLinesHtml(book, entry) {
+    const castById = {};
+    book.cast.forEach((member) => { castById[member.id] = member; });
+    return book.lines.map(function (line, index) {
+      const member = castById[line.speaker] || { id: line.speaker, name: '旁白', en: 'Narrator', tone: 'ink' };
+      const isDone = entry.completed.indexOf(line.id) >= 0;
+      return (
+        '<article class="rb-line' + (isDone ? ' is-done' : '') + '" data-line="' + index + '" data-speaker="' + escapeAttr(member.id) + '">' +
+          '<div class="rb-line-head">' +
+            avatarHtml(member) +
+            '<div class="rb-speaker"><strong>' + escapeHtml(member.name) + '</strong><span lang="en">' + escapeHtml(member.en || '') + '</span></div>' +
+            '<span class="rb-eq" aria-hidden="true"><i></i><i></i><i></i></span>' +
+            '<span class="rb-line-time">' + formatClockTime(line.duration) + '</span>' +
+            '<button type="button" class="rb-line-play" data-action="reader-play-line" data-line="' + index + '" aria-label="朗读第 ' + (index + 1) + ' 段">' + icon('play', 'icon--sm') + '</button>' +
+          '</div>' +
+          '<p class="rb-en" lang="en">' + readerLineTokensHtml(line, book) + '</p>' +
+          '<p class="rb-zh">' + escapeHtml(line.zh) + '</p>' +
+          '<div class="rb-line-foot"><span class="rb-done-flag">' + icon('check', 'icon--sm') + ' 已听完</span></div>' +
+        '</article>'
+      );
+    }).join('');
+  }
+
+  function highlightBookWord(sentence, word) {
+    const raw = escapeHtml(sentence || '');
+    try {
+      return raw.replace(new RegExp('\\b(' + escapeRegExp(word) + ')[A-Za-z]*\\b', 'gi'), '<mark>$&</mark>');
+    } catch (err) {
+      return raw;
+    }
+  }
+
+  function buildBookQuiz(book) {
+    return book.quiz.map(function (item) {
+      const correctWord = findWordInBook(book, item.word);
+      const correctDef = correctWord ? correctWord.d : '暂无释义';
+      const distractors = sample(
+        book.targetWords.filter((word) => word !== item.word),
+        6
+      ).map((word) => findWordInBook(book, word))
+        .filter((word) => word && (!correctWord || word.id !== correctWord.id) && word.d !== correctDef)
+        .slice(0, 3);
+      while (distractors.length < 3 && book.targetWords.length > 1) {
+        const extra = findWordInBook(book, pickRandom(book.targetWords));
+        if (extra && (!correctWord || extra.id !== correctWord.id) && !distractors.some((entry) => entry.id === extra.id) && extra.d !== correctDef) distractors.push(extra);
+        else break;
+      }
+      const options = shuffle([{ def: correctDef, correct: true }].concat(distractors.map((word) => ({ def: word.d, correct: false }))));
+      return {
+        word: item.word,
+        line: item.line,
+        options: options,
+        correctIndex: options.findIndex((option) => option.correct)
+      };
+    });
+  }
+
+  function readerQuizHtml(book, entry) {
+    const total = book.quiz.length;
+    const quiz = ui.reader.quiz;
+    if (!quiz) {
+      return (
+        '<div class="rq-head"><div><p class="eyebrow">STORY CHECK</p><h2>语境验收</h2></div><span class="rq-tag">' + total + ' 个目标词</span></div>' +
+        (entry.quizPassed
+          ? '<div class="rq-pass"><span class="rq-seal">' + icon('check') + '</span><div><strong>本集验收通过</strong><p>故事里的 ' + total + ' 个目标词，你全都认出来了。可以再听一遍，也可以去书架挑下一本。</p></div><button type="button" class="btn btn--ghost btn--sm" data-action="reader-quiz-start">再测一次</button></div>'
+          : '<p class="rq-intro">故事听完，来看看这 ' + total + ' 个词放回句子里你还认不认识。四道题全部答对，本集才算读完；中途退出也没关系，下次回来继续。</p>' +
+            '<div class="rq-idle-foot"><div class="rq-word-preview">' + book.quiz.map((item) => '<span>' + escapeHtml(item.word) + '</span>').join('') + '</div>' +
+              '<button type="button" class="btn btn--primary" data-action="reader-quiz-start">' + (entry.quizBest > 0 ? '再测一次' : '开始验收') + icon('arrowRight', 'icon--sm') + '</button></div>' +
+            (entry.quizBest > 0 ? '<p class="rq-last">上次验收：答对 ' + entry.quizBest + ' / ' + total + ' 题，全部答对才算通过。</p>' : ''))
+      );
+    }
+
+    if (quiz.done) {
+      const score = quiz.answers.filter(Boolean).length;
+      const passed = score === total;
+      return (
+        '<div class="rq-head"><div><p class="eyebrow">CHECK COMPLETE</p><h2>验收结果</h2></div><span class="rq-tag rq-tag--' + (passed ? 'pass' : 'retry') + '">' + score + ' / ' + total + '</span></div>' +
+        '<div class="rq-result ' + (passed ? 'is-pass' : 'is-retry') + '">' +
+          '<span class="rq-result-icon">' + icon(passed ? 'star' : 'refresh') + '</span>' +
+          '<div class="rq-result-copy"><strong>' + (passed ? '全部答对，本集正式读完！' : '还差一点，再听一遍或直接再测一次') + '</strong><p>' + (passed ? '这些词已经在故事里和你见过面，下次在阅读和听力里再遇到，就是老朋友了。' : '答错的词建议点开查一查释义，再回到句子里读一遍。') + '</p></div>' +
+        '</div>' +
+        '<div class="rq-review">' +
+          quiz.questions.map(function (question, index) {
+            const ok = quiz.answers[index] === true;
+            const word = findWordInBook(book, question.word);
+            return '<div class="rq-review-row"><span class="rq-review-mark ' + (ok ? 'is-ok' : 'is-no') + '">' + icon(ok ? 'check' : 'x', 'icon--sm') + '</span><strong lang="en">' + escapeHtml(question.word) + '</strong><span>' + escapeHtml(word ? word.d : '暂无释义') + '</span></div>';
+          }).join('') +
+        '</div>' +
+        '<div class="rq-result-actions"><button type="button" class="btn btn--ghost" data-action="reader-quiz-start">再测一次</button><a class="btn btn--primary" href="#/audiobooks">回到有声书架' + icon('arrowRight', 'icon--sm') + '</a></div>'
+      );
+    }
+
+    const question = quiz.questions[quiz.index];
+    const selected = quiz.selected;
+    const answered = selected !== null && selected !== undefined;
+    const isCorrect = answered && selected === question.correctIndex;
+    const correctDef = question.options[question.correctIndex].def;
+    const optionsHtml = question.options.map(function (option, index) {
+      let cls = 'rq-option';
+      if (answered) {
+        if (index === question.correctIndex) cls += ' is-correct';
+        else if (index === selected) cls += ' is-wrong';
+        else cls += ' is-dim';
+      }
+      return '<button type="button" class="' + cls + '" data-action="reader-quiz-choice" data-choice="' + index + '"' + (answered ? ' disabled' : '') + '><span class="rq-option-key">' + LETTERS[index] + '</span><span>' + escapeHtml(option.def) + '</span></button>';
+    }).join('');
+    return (
+      '<div class="rq-head"><div><p class="eyebrow">STORY CHECK</p><h2>语境验收</h2></div><span class="rq-tag">' + (quiz.index + 1) + ' / ' + total + '</span></div>' +
+      '<div class="rq-progress">' + quiz.questions.map(function (item, index) {
+        const cls = index < quiz.index ? (quiz.answers[index] ? 'is-ok' : 'is-no') : index === quiz.index ? 'is-current' : '';
+        return '<i class="' + cls + '"></i>';
+      }).join('') + '</div>' +
+      '<div class="rq-question">' +
+        '<h3>在刚才的故事里，<span class="rq-word" lang="en">' + escapeHtml(question.word) + '</span> 是什么意思？</h3>' +
+        '<p class="rq-context" lang="en">' + highlightBookWord(book.lines[question.line].en, question.word) + '</p>' +
+        '<div class="rq-options">' + optionsHtml + '</div>' +
+        (answered
+          ? '<div class="rq-feedback ' + (isCorrect ? 'is-correct' : 'is-wrong') + '">' + icon(isCorrect ? 'check' : 'x') +
+              '<div><strong>' + (isCorrect ? '答对了！' : '正确答案：' + escapeHtml(correctDef)) + '</strong><span>' + escapeHtml(question.word) + ' · ' + escapeHtml(correctDef) + '</span></div></div>' +
+            '<div class="rq-next-row"><button type="button" class="btn btn--primary" data-action="reader-quiz-next">' + (quiz.index === total - 1 ? '查看验收结果' : '下一题') + icon('arrowRight', 'icon--sm') + '</button></div>'
+          : '') +
+      '</div>'
+    );
+  }
+
+  function readerPlayerHtml(book, entry) {
+    const index = bookPlayer ? bookPlayer.index : 0;
+    const line = book.lines[index] || book.lines[0];
+    const member = book.cast.find((item) => item.id === (line ? line.speaker : '')) || { id: 'narrator', name: '旁白', tone: 'ink' };
+    return (
+      '<div class="rp-bar" id="readerPlayer" aria-label="有声书播放器">' +
+        '<div class="rp-now">' +
+          avatarHtml(member, 'rp-avatar') +
+          '<div class="rp-now-copy"><span class="rp-now-label" id="rpNowLabel"><i></i> 准备播放</span><strong id="rpSpeaker">' + escapeHtml(member.name) + '</strong></div>' +
+          '<span class="rp-count" id="rpIndex">' + pad2(index + 1) + ' / ' + pad2(book.lines.length) + '</span>' +
+        '</div>' +
+        '<div class="rp-progress-row">' +
+          '<span class="rp-time" id="rpTime">0:00</span>' +
+          '<input type="range" class="rp-seek" id="readerSeek" min="0" max="' + (line ? line.duration : 0) + '" step="0.05" value="0" aria-label="本段播放进度">' +
+          '<span class="rp-time" id="rpDuration">' + formatClockTime(line ? line.duration : 0) + '</span>' +
+        '</div>' +
+        '<div class="rp-controls">' +
+          '<button type="button" class="rp-btn" data-action="reader-prev" aria-label="上一段" title="上一段">' + icon('prev') + '</button>' +
+          '<button type="button" class="rp-play" id="rpPlayBtn" data-action="reader-toggle-play" aria-label="播放本段" title="播放 / 暂停">' + icon('play', 'icon--lg') + '</button>' +
+          '<button type="button" class="rp-btn" data-action="reader-next" aria-label="下一段" title="下一段">' + icon('next') + '</button>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function readerPageHtml() {
+    const book = BOOK_BY_ID.get(activeBookId());
+    if (!book) return '';
+    ensureReaderAudio(book);
+    const entry = bookEntry(book.id);
+    const total = book.lines.length;
+    const done = entry.completed.length;
+    const pct = total ? Math.min(100, done / total * 100) : 0;
+    const totalSeconds = bookTotalSeconds(book);
+    const memberById = {};
+    book.cast.forEach((member) => { memberById[member.id] = member; });
+    const castHtml = book.cast.map(function (member) {
+      return (
+        '<div class="cast-member" data-cast="' + escapeAttr(member.id) + '">' +
+          avatarHtml(member) +
+          '<div class="cast-copy"><strong>' + escapeHtml(member.name) + '</strong><small>' + escapeHtml(member.note) + '</small></div>' +
+          '<span class="cast-live" aria-hidden="true">' + icon('volume', 'icon--sm') + '</span>' +
+        '</div>'
+      );
+    }).join('');
+    const targetHtml = book.targetWords.map(function (word) {
+      return '<button type="button" class="rb-word-chip" data-action="reader-word" data-word="' + escapeAttr(word) + '"><span lang="en">' + escapeHtml(word) + '</span>' + icon('arrowUpRight', 'icon--sm') + '</button>';
+    }).join('');
+    return (
+      '<div class="page reader-page">' +
+        '<div class="reader-topline"><a class="reader-back" href="#/audiobooks">' + icon('arrowLeft', 'icon--sm') + ' 有声书架</a>' +
+          '<span class="reader-topline-meta">' + icon('headphones', 'icon--sm') + ' 多角色有声书 · 共 ' + total + ' 段</span></div>' +
+        '<section class="reader-hero ab-theme--' + book.theme + '">' +
+          '<div class="reader-cover-mini">' +
+            '<span class="reader-cover-mini-level">CET-' + bookWordLevel(book) + '</span>' +
+            bookCoverArt(book.motif) +
+            '<div class="reader-cover-mini-title"><small lang="en">' + escapeHtml(book.title) + '</small><strong>' + escapeHtml(book.zhTitle) + '</strong></div>' +
+          '</div>' +
+          '<div class="reader-hero-main">' +
+            '<p class="eyebrow">AUDIO STORY · ' + escapeHtml(book.genre) + '</p>' +
+            '<h1>' + escapeHtml(book.zhTitle) + '</h1>' +
+            '<p class="reader-en-title" lang="en">' + escapeHtml(book.title) + '</p>' +
+            '<p class="reader-summary">' + escapeHtml(book.summary) + '</p>' +
+            '<div class="reader-meta-row">' +
+              '<span>' + icon('clock', 'icon--sm') + ' ' + formatBookDuration(totalSeconds) + '</span>' +
+              '<span>' + icon('book', 'icon--sm') + ' ' + total + ' 段朗读</span>' +
+              '<span>' + icon('target', 'icon--sm') + ' ' + book.quiz.length + ' 个目标词</span>' +
+              '<span>' + icon('audiobook', 'icon--sm') + ' ' + book.cast.length + ' 个声音</span>' +
+            '</div>' +
+          '</div>' +
+        '</section>' +
+        '<div class="reader-layout">' +
+          '<aside class="reader-aside">' +
+            '<section class="reader-panel"><h3>本集角色</h3><p class="reader-panel-sub">不同角色，不同声音。</p><div class="cast-list">' + castHtml + '</div></section>' +
+            '<section class="reader-panel"><h3>藏在故事里的词</h3><p class="reader-panel-sub">点任意目标词，查释义、听单词发音。</p><div class="reader-targets">' + targetHtml + '</div></section>' +
+            '<section class="reader-panel reader-progress-card"><h3>本集进度</h3>' +
+              '<div class="reader-progress-top"><strong id="readerDoneCount">' + done + ' / ' + total + '</strong><span>段已听完</span></div>' +
+              '<div class="reader-progress-track" role="progressbar" aria-label="本集已听完段数" aria-valuemin="0" aria-valuemax="' + total + '" aria-valuenow="' + done + '"><i id="readerAsideBar" style="width:' + pct.toFixed(2) + '%"></i></div>' +
+              '<p class="reader-panel-sub">听到这一段的最后一个词，才算听完；全部听完并完成验收，本集才算读完。有声书进度不计入背词统计。</p>' +
+            '</section>' +
+          '</aside>' +
+          '<section class="reader-main">' +
+            '<div class="reader-toolbar">' +
+              '<div class="reader-toolbar-title"><span class="reader-toolbar-dot"></span><strong>分角色朗读</strong><span>英文原文 + 中文对照</span></div>' +
+              '<div class="reader-tools">' +
+                '<button type="button" class="rb-tool' + (bookPrefs.showZh ? ' is-on' : '') + '" data-action="reader-toggle-zh" aria-pressed="' + (bookPrefs.showZh ? 'true' : 'false') + '"><span>译文</span><b class="rb-tool-state">' + (bookPrefs.showZh ? '开' : '关') + '</b></button>' +
+                '<button type="button" class="rb-tool' + (bookPrefs.autoplay ? ' is-on' : '') + '" data-action="reader-toggle-autoplay" aria-pressed="' + (bookPrefs.autoplay ? 'true' : 'false') + '"><span>自动连播</span><b class="rb-tool-state">' + (bookPrefs.autoplay ? '开' : '关') + '</b></button>' +
+                '<button type="button" class="rb-tool" data-action="reader-cycle-rate" aria-label="切换语速"><span>语速</span><b class="rb-tool-state">' + bookPrefs.rate.toFixed(1) + '×</b></button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="reader-lines' + (bookPrefs.showZh ? '' : ' is-hiding-zh') + '" id="readerLines">' + readerLinesHtml(book, entry) + '</div>' +
+            '<section class="rq-panel" id="readerQuizPanel" aria-live="polite">' + readerQuizHtml(book, entry) + '</section>' +
+          '</section>' +
+        '</div>' +
+      '</div>' +
+      readerPlayerHtml(book, entry)
+    );
+  }
+
+  function releaseReaderPlayer() {
+    const player = bookPlayer;
+    bookPlayer = null;
+    if (bookRaf) {
+      window.cancelAnimationFrame(bookRaf);
+      bookRaf = null;
+    }
+    ui.reader.quiz = null;
+    if (player) {
+      try {
+        player.audio.pause();
+        player.audio.removeAttribute('src');
+        player.audio.load();
+      } catch (err) { /* the browser may already have released the audio */ }
+    }
+  }
+
+  function ensureReaderAudio(book) {
+    if (bookPlayer && bookPlayer.bookId === book.id) return bookPlayer;
+    releaseReaderPlayer();
+    const entry = bookEntry(book.id);
+    const index = clampInt(entry.lastLine, 0, Math.max(0, book.lines.length - 1), 0);
+    const audio = new Audio();
+    audio.preload = 'auto';
+    audio.playbackRate = bookPrefs.rate;
+    const player = { bookId: book.id, index: index, audio: audio, playing: false, started: false, currentToken: -1, highlightedEl: null, loadToken: 0 };
+    audio.addEventListener('loadedmetadata', function () {
+      if (bookPlayer !== player) return;
+      updateReaderClockUI(audio.currentTime || 0, audio.duration);
+    });
+    audio.addEventListener('play', function () {
+      if (bookPlayer !== player) return;
+      player.playing = true;
+      player.started = true;
+      syncReaderPlayerUI();
+      startReaderTick();
+    });
+    audio.addEventListener('pause', function () {
+      if (bookPlayer !== player) return;
+      player.playing = false;
+      syncReaderPlayerUI();
+    });
+    audio.addEventListener('ended', function () {
+      if (bookPlayer !== player) return;
+      handleReaderLineEnded(player);
+    });
+    audio.addEventListener('error', function () {
+      if (bookPlayer !== player) return;
+      player.playing = false;
+      player.started = true;
+      syncReaderPlayerUI();
+      showToast('这段音频没有加载出来，请检查网络后再试', 'info');
+    });
+    bookPlayer = player;
+    loadReaderLine(player, index, false);
+    return player;
+  }
+
+  function loadReaderLine(player, index, autoplay) {
+    const book = BOOK_BY_ID.get(player.bookId);
+    if (!book) return;
+    const safeIndex = clampInt(index, 0, Math.max(0, book.lines.length - 1), 0);
+    const line = book.lines[safeIndex];
+    if (!line) return;
+    player.loadToken++;
+    player.index = safeIndex;
+    player.currentToken = -1;
+    if (player.highlightedEl) {
+      player.highlightedEl.classList.remove('is-speaking');
+      player.highlightedEl = null;
+    }
+    const entry = ensureBookEntry(book.id);
+    if (entry.lastLine !== safeIndex) {
+      entry.lastLine = safeIndex;
+      saveState();
+    }
+    player.audio.src = new URL(line.audio, window.location.href).href;
+    player.audio.load();
+    player.audio.playbackRate = bookPrefs.rate;
+    if (player.audio.paused) player.playing = false;
+    syncReaderPlayerUI();
+    if (autoplay) playReaderAudio();
+  }
+
+  function playReaderAudio() {
+    const player = bookPlayer;
+    if (!player) return;
+    try {
+      if (player.audio.ended) player.audio.currentTime = 0;
+      player.audio.playbackRate = bookPrefs.rate;
+      const promise = player.audio.play();
+      if (promise && typeof promise.catch === 'function') {
+        promise.catch(function () {
+          if (bookPlayer !== player) return;
+          player.playing = false;
+          syncReaderPlayerUI();
+          showToast('音频还没准备好，请再点一次播放按钮', 'info');
+        });
+      }
+    } catch (err) {
+      showToast('这个浏览器暂时无法播放音频，请换一个浏览器试试', 'info');
+    }
+  }
+
+  function toggleReaderPlay() {
+    const player = bookPlayer;
+    if (!player) return;
+    if (player.audio.paused) playReaderAudio();
+    else player.audio.pause();
+  }
+
+  function readerPlayLine(lineIndex) {
+    const player = bookPlayer;
+    if (!player) return;
+    const book = BOOK_BY_ID.get(player.bookId);
+    if (!book) return;
+    const index = clampInt(lineIndex, 0, book.lines.length - 1, 0);
+    if (index === player.index) {
+      if (player.audio.paused) playReaderAudio();
+      else player.audio.pause();
+      return;
+    }
+    loadReaderLine(player, index, true);
+  }
+
+  function readerStep(direction) {
+    const player = bookPlayer;
+    if (!player) return;
+    const book = BOOK_BY_ID.get(player.bookId);
+    if (!book) return;
+    const next = player.index + direction;
+    if (next < 0) {
+      if (player.audio.currentTime > 0.5) {
+        player.audio.currentTime = 0;
+        updateReaderClockUI(0, player.audio.duration || book.lines[player.index].duration);
+      }
+      return;
+    }
+    if (next >= book.lines.length) {
+      showToast('已经是最后一段啦，往下完成验收吧', 'check');
+      return;
+    }
+    const wasPlaying = !player.audio.paused && !player.audio.ended;
+    loadReaderLine(player, next, wasPlaying);
+  }
+
+  function handleReaderLineEnded(player) {
+    const book = BOOK_BY_ID.get(player.bookId);
+    if (!book) return;
+    const line = book.lines[player.index];
+    const entry = ensureBookEntry(book.id);
+    if (entry.completed.indexOf(line.id) < 0) entry.completed.push(line.id);
+    const nextIndex = player.index + 1;
+    const isLast = nextIndex >= book.lines.length;
+    if (!isLast) entry.lastLine = nextIndex;
+    saveState();
+    player.playing = false;
+    if (bookPrefs.autoplay && !isLast) {
+      loadReaderLine(player, nextIndex, true);
+      return;
+    }
+    syncReaderPlayerUI();
+    if (isLast) {
+      showToast('全本听完了！完成下面的语境验收，就算真正读完这一集。', 'star', 3600);
+      window.setTimeout(function () {
+        if (bookPlayer !== player || ui.reader.quiz) return;
+        const quizPanel = $('#readerQuizPanel');
+        if (quizPanel) quizPanel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 520);
+    } else {
+      showToast('这一段听完了，点「下一段」继续听', 'check');
+    }
+  }
+
+  function readerPrefsButton(action) {
+    return $$('[data-action="' + action + '"]').filter(function (button) {
+      return button.classList && button.classList.contains('rb-tool');
+    })[0] || null;
+  }
+
+  function syncReaderPrefsUI() {
+    const pairs = [
+      ['reader-toggle-zh', bookPrefs.showZh, bookPrefs.showZh ? '开' : '关', null],
+      ['reader-toggle-autoplay', bookPrefs.autoplay, bookPrefs.autoplay ? '开' : '关', null],
+      ['reader-cycle-rate', null, bookPrefs.rate.toFixed(1) + '×', null]
+    ];
+    pairs.forEach(function (pair) {
+      const button = readerPrefsButton(pair[0]);
+      if (!button) return;
+      const stateEl = $('.rb-tool-state', button);
+      if (stateEl) stateEl.textContent = pair[2];
+      if (pair[1] !== null) {
+        button.classList.toggle('is-on', pair[1]);
+        button.setAttribute('aria-pressed', pair[1] ? 'true' : 'false');
+      }
+    });
+    const lines = $('#readerLines');
+    if (lines) lines.classList.toggle('is-hiding-zh', !bookPrefs.showZh);
+  }
+
+  function toggleReaderTranslation() {
+    bookPrefs.showZh = !bookPrefs.showZh;
+    syncReaderPrefsUI();
+  }
+
+  function toggleReaderAutoplay() {
+    bookPrefs.autoplay = !bookPrefs.autoplay;
+    syncReaderPrefsUI();
+    showToast(bookPrefs.autoplay ? '自动连播已开启，听完会自动播下一段' : '自动连播已关闭，听完会停在当前段', 'info');
+  }
+
+  function cycleReaderRate() {
+    const current = READER_RATES.indexOf(bookPrefs.rate);
+    bookPrefs.rate = READER_RATES[(current + 1) % READER_RATES.length];
+    if (bookPlayer) bookPlayer.audio.playbackRate = bookPrefs.rate;
+    syncReaderPrefsUI();
+  }
+
+  function syncReaderLineUI() {
+    const player = bookPlayer;
+    if (!player) return;
+    const book = BOOK_BY_ID.get(player.bookId);
+    if (!book) return;
+    const entry = bookEntry(book.id);
+    const line = book.lines[player.index];
+    if (!line) return;
+    $$('.rb-line').forEach(function (el) {
+      const index = Number(el.dataset.line);
+      const lineData = book.lines[index];
+      const active = index === player.index;
+      el.classList.toggle('is-current', active);
+      el.classList.toggle('is-playing', active && player.playing);
+      el.classList.toggle('is-done', !!lineData && entry.completed.indexOf(lineData.id) >= 0);
+      const button = $('.rb-line-play', el);
+      if (button) {
+        button.innerHTML = icon(active && player.playing ? 'pause' : 'play', 'icon--sm');
+        button.setAttribute('aria-label', active ? (player.playing ? '暂停本段朗读' : '继续朗读本段') : '从第 ' + (index + 1) + ' 段开始朗读');
+      }
+    });
+    const activeSpeaker = line.speaker;
+    $$('.cast-member').forEach(function (el) {
+      el.classList.toggle('is-speaking', el.dataset.cast === activeSpeaker && player.playing);
+    });
+    const doneCount = entry.completed.length;
+    const doneEl = $('#readerDoneCount');
+    if (doneEl) doneEl.textContent = doneCount + ' / ' + book.lines.length;
+    const bar = $('#readerAsideBar');
+    if (bar) bar.style.width = (book.lines.length ? Math.min(100, doneCount / book.lines.length * 100) : 0).toFixed(2) + '%';
+    const progress = $('.reader-progress-track');
+    if (progress) progress.setAttribute('aria-valuenow', String(doneCount));
+  }
+
+  function updateReaderClockUI(currentTime, duration) {
+    const player = bookPlayer;
+    if (!player) return;
+    const book = BOOK_BY_ID.get(player.bookId);
+    const line = book ? book.lines[player.index] : null;
+    const time = Math.max(0, Number(currentTime) || 0);
+    const total = Number.isFinite(duration) && duration > 0 ? duration : (line ? line.duration : 0);
+    const seek = $('#readerSeek');
+    if (seek) {
+      seek.max = String(total || 0);
+      seek.value = String(Math.min(time, total || 0));
+    }
+    const timeEl = $('#rpTime');
+    if (timeEl) timeEl.textContent = formatClockTime(time);
+    const durationEl = $('#rpDuration');
+    if (durationEl) durationEl.textContent = formatClockTime(total);
+  }
+
+  function syncReaderPlayerUI() {
+    const player = bookPlayer;
+    if (!player) return;
+    const book = BOOK_BY_ID.get(player.bookId);
+    if (!book) return;
+    const entry = bookEntry(book.id);
+    const line = book.lines[player.index];
+    if (!line) return;
+    const member = book.cast.find((item) => item.id === line.speaker) || { name: '旁白', tone: 'ink' };
+    const speakerEl = $('#rpSpeaker');
+    if (speakerEl) speakerEl.textContent = member.name;
+    const indexEl = $('#rpIndex');
+    if (indexEl) indexEl.textContent = pad2(player.index + 1) + ' / ' + pad2(book.lines.length);
+    const labelEl = $('#rpNowLabel');
+    if (labelEl) labelEl.innerHTML = '<i></i> ' + (player.playing ? '正在朗读' : player.started ? (player.audio.ended ? '本段已听完' : '已暂停') : '准备播放');
+    const playBtn = $('#rpPlayBtn');
+    if (playBtn) {
+      playBtn.innerHTML = icon(player.playing ? 'pause' : 'play', 'icon--lg');
+      playBtn.setAttribute('aria-label', player.playing ? '暂停朗读' : '播放本段');
+      playBtn.classList.toggle('is-playing', player.playing);
+    }
+    const bar = $('#readerPlayer');
+    if (bar) bar.classList.toggle('is-playing', player.playing);
+    syncReaderLineUI();
+    updateReaderClockUI(player.audio.currentTime || 0, player.audio.duration);
+    const avatar = $('#readerPlayer .rp-avatar');
+    if (avatar && avatar.className !== 'cast-avatar cast-avatar--' + (member.tone || 'ink') + ' rp-avatar') {
+      avatar.outerHTML = avatarHtml(member, 'rp-avatar');
+    }
+    void entry;
+  }
+
+  function highlightReaderToken(currentTime) {
+    const player = bookPlayer;
+    if (!player) return;
+    const book = BOOK_BY_ID.get(player.bookId);
+    if (!book) return;
+    const line = book.lines[player.index];
+    if (!line) return;
+    const marks = line.marks || [];
+    let tokenIndex = -1;
+    for (let i = 0; i < marks.length; i++) {
+      if (currentTime >= marks[i][0] && currentTime < marks[i][1]) { tokenIndex = i; break; }
+    }
+    if (player.currentToken === tokenIndex) return;
+    if (player.highlightedEl) {
+      player.highlightedEl.classList.remove('is-speaking');
+      player.highlightedEl = null;
+    }
+    player.currentToken = tokenIndex;
+    if (tokenIndex < 0) return;
+    const container = $('#readerLines');
+    if (!container) return;
+    const el = $('.rb-line[data-line="' + player.index + '"] [data-token="' + tokenIndex + '"]', container);
+    if (el) {
+      el.classList.add('is-speaking');
+      player.highlightedEl = el;
+    }
+  }
+
+  function startReaderTick() {
+    if (bookRaf) return;
+    const step = function () {
+      const player = bookPlayer;
+      if (!player || player.audio.paused || player.audio.ended) {
+        bookRaf = null;
+        return;
+      }
+      updateReaderClockUI(player.audio.currentTime || 0, player.audio.duration);
+      highlightReaderToken(player.audio.currentTime || 0);
+      bookRaf = window.requestAnimationFrame(step);
+    };
+    bookRaf = window.requestAnimationFrame(step);
+  }
+
+  function renderReaderQuizPanel() {
+    const root = $('#readerQuizPanel');
+    const player = bookPlayer;
+    if (!root || !player) return;
+    const book = BOOK_BY_ID.get(player.bookId);
+    if (!book) return;
+    root.innerHTML = readerQuizHtml(book, bookEntry(book.id));
+  }
+
+  function startReaderQuiz() {
+    const player = bookPlayer;
+    if (!player) return;
+    const book = BOOK_BY_ID.get(player.bookId);
+    if (!book) return;
+    if (!player.audio.paused) player.audio.pause();
+    ui.reader.quiz = { index: 0, selected: null, answers: [], questions: buildBookQuiz(book), done: false };
+    renderReaderQuizPanel();
+    const panel = $('#readerQuizPanel');
+    if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function selectReaderQuizChoice(choice) {
+    const quiz = ui.reader.quiz;
+    if (!quiz || quiz.done || quiz.selected !== null && quiz.selected !== undefined) return;
+    const question = quiz.questions[quiz.index];
+    if (!question || !Number.isInteger(choice) || choice < 0 || choice >= question.options.length) return;
+    quiz.selected = choice;
+    quiz.answers[quiz.index] = choice === question.correctIndex;
+    renderReaderQuizPanel();
+  }
+
+  function nextReaderQuiz() {
+    const quiz = ui.reader.quiz;
+    if (!quiz || quiz.done || quiz.selected === null || quiz.selected === undefined) return;
+    if (quiz.index < quiz.questions.length - 1) {
+      quiz.index++;
+      quiz.selected = null;
+      renderReaderQuizPanel();
+      return;
+    }
+    quiz.done = true;
+    const player = bookPlayer;
+    if (!player) return;
+    const book = BOOK_BY_ID.get(player.bookId);
+    if (!book) return;
+    const entry = ensureBookEntry(book.id);
+    const total = quiz.questions.length;
+    const score = quiz.answers.filter(Boolean).length;
+    entry.quizBest = Math.max(entry.quizBest || 0, score);
+    if (score === total) entry.quizPassed = true;
+    saveState();
+    renderReaderQuizPanel();
+    if (score === total) showToast('验收全部答对！这集的目标词，你真正读进故事里了。', 'star', 3600);
+    else showToast('差一点就全对了。看一眼反馈，再挑战一次吧。', 'info');
+    const panel = $('#readerQuizPanel');
+    if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
   /* ----------------------------- Page rendering ----------------------------- */
 
   function renderCurrentRoute() {
     const main = $('#main');
     if (!main) return;
+    if (ui.route === 'reader') {
+      if (!BOOK_BY_ID.has(activeBookId())) {
+        releaseReaderPlayer();
+        document.body.classList.remove('is-reader');
+        location.replace('#/audiobooks');
+        return;
+      }
+      document.body.classList.add('is-reader');
+    } else {
+      document.body.classList.remove('is-reader');
+      releaseReaderPlayer();
+    }
     switch (ui.route) {
       case 'home': main.innerHTML = homePageHtml(); break;
       case 'library': main.innerHTML = libraryPageHtml(); break;
+      case 'audiobooks': main.innerHTML = audiobooksPageHtml(); break;
+      case 'reader':
+        main.innerHTML = readerPageHtml();
+        if (bookPlayer) {
+          bookPlayer.currentToken = -1;
+          bookPlayer.highlightedEl = null;
+          syncReaderPlayerUI();
+          syncReaderPrefsUI();
+        }
+        break;
       case 'practice': main.innerHTML = practicePageHtml(); break;
       case 'mistakes': main.innerHTML = mistakesPageHtml(); break;
       case 'stats': main.innerHTML = statsPageHtml(); break;
@@ -2248,6 +3139,7 @@
   function resetAllProgress() {
     stopSessionTimer();
     cancelSpeech();
+    releaseReaderPlayer();
     activeSession = null;
     state = defaultProfile();
     ui.library = { query: '', status: 'all', page: 1 };
@@ -2288,6 +3180,7 @@
         showToast('请先完成或退出当前练习，再导入学习备份', 'info');
         return;
       }
+      releaseReaderPlayer();
       state = normalizeState(raw);
       ui.library = { query: '', status: 'all', page: 1 };
       saveState();
@@ -2421,6 +3314,28 @@
         break;
       }
       case 'toggle-favorite': handleToggleFavorite(id); break;
+      case 'reader-toggle-zh': toggleReaderTranslation(); break;
+      case 'reader-toggle-autoplay': toggleReaderAutoplay(); break;
+      case 'reader-cycle-rate': cycleReaderRate(); break;
+      case 'reader-play-line': readerPlayLine(Number(el.dataset.line)); break;
+      case 'reader-toggle-play': toggleReaderPlay(); break;
+      case 'reader-prev': readerStep(-1); break;
+      case 'reader-next': readerStep(1); break;
+      case 'reader-word': {
+        const currentBook = bookPlayer ? BOOK_BY_ID.get(bookPlayer.bookId) : null;
+        const targetWord = findWordInBook(currentBook, el.dataset.word);
+        if (!targetWord) {
+          showToast('这个词暂时没有找到词库释义', 'info');
+          break;
+        }
+        if (bookPlayer && !bookPlayer.audio.paused) bookPlayer.audio.pause();
+        openWordModal(targetWord.id);
+        speak(targetWord.w);
+        break;
+      }
+      case 'reader-quiz-start': startReaderQuiz(); break;
+      case 'reader-quiz-choice': selectReaderQuizChoice(Number(el.dataset.choice)); break;
+      case 'reader-quiz-next': nextReaderQuiz(); break;
       case 'practice-word': {
         if (id == null) break;
         closeModal();
@@ -2531,7 +3446,18 @@
 
   document.addEventListener('input', function (event) {
     const target = event.target;
-    if (!target || target.id !== 'libSearch') return;
+    if (!target) return;
+    if (target.id === 'readerSeek') {
+      const player = bookPlayer;
+      if (!player) return;
+      const value = Number(target.value);
+      if (Number.isFinite(value)) {
+        try { player.audio.currentTime = value; } catch (err) { /* seeking before metadata is ready */ }
+        updateReaderClockUI(value, player.audio.duration);
+      }
+      return;
+    }
+    if (target.id !== 'libSearch') return;
     ui.library.query = target.value;
     ui.library.page = 1;
     refreshLibraryResults();
@@ -2620,6 +3546,9 @@
     if (initial === 'session') {
       try { history.replaceState(null, '', '#/home'); } catch (err) { location.hash = '#/home'; }
       ui.route = 'home';
+    } else if (initial === 'reader' && !BOOK_BY_ID.has(activeBookId())) {
+      try { history.replaceState(null, '', '#/audiobooks'); } catch (err) { location.hash = '#/audiobooks'; }
+      ui.route = 'audiobooks';
     } else {
       ui.route = initial;
     }
