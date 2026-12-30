@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#115542">
+  <meta name="description" content="词阶 CET4·6：只专注四六级单词的清爽闯关网站。分级词库、到期复习、拼写、听音、语境填空、限时挑战和三命闯关。">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="词阶">
+  <title>词阶 CET4·6｜四六级单词闯关</title>
+  <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+  <div id="app" class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="主导航"></aside>
+    <div class="workspace">
+      <header class="topbar" id="topbar"></header>
+      <main class="main" id="main" tabindex="-1">
+        <div class="loading-screen" aria-live="polite">
+          <div class="brand-mark brand-mark--large" aria-hidden="true"></div>
+          <p>正在打开词阶…</p>
+        </div>
+      </main>
+      <nav class="bottom-nav" id="bottomNav" aria-label="移动端导航"></nav>
+    </div>
+  </div>
+  <div id="modalRoot"></div>
+  <div id="toastRoot" class="toast-root" role="status" aria-live="polite"></div>
+  <input id="importFile" type="file" accept="application/json,.json" hidden>
+  <noscript>
+    <div class="noscript-card">词阶需要启用 JavaScript 才能进行单词练习和保存学习进度，请在浏览器设置中允许后刷新。</div>
+  </noscript>
+  <script src="data/words.js"></script>
+  <script src="runtime.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>

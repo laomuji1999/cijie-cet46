@@ -1,0 +1,2582 @@
+/* =========================================================
+   词阶 CET4·6 — application logic
+   Vanilla JS, no build step. All learning data stays in this browser.
+   ========================================================= */
+(function () {
+  'use strict';
+
+  const WORDS = Array.isArray(window.CIJIE_DATA) ? window.CIJIE_DATA : [];
+  const WORD_BY_ID = new Map(WORDS.map((w) => [w.id, w]));
+  const STORE_KEY = 'cijie-cet-profile-v1';
+  const XP_PER_LEVEL = 120;
+  const REVIEW_INTERVALS = [0, 1, 2, 4, 7, 15, 30, 60];
+  const NEW_PER_DAY = [5, 10, 15, 20, 30];
+  const MAX_REVIEW = 20;
+  const MAX_WRONGS = 15;
+  const TIMED_SECONDS = 60;
+  const SURVIVAL_QUESTIONS = 30;
+  const LETTERS = ['A', 'B', 'C', 'D'];
+  const DAY_NAMES = ['日', '一', '二', '三', '四', '五', '六'];
+  const HEAT_DAYS = 84;
+
+  const LEVELS = {
+    all: { label: '全部', full: '四六级全部', short: '四六级', color: 'green' },
+    cet4: { label: '四级', full: '大学英语四级', short: '四级', color: 'green' },
+    cet6: { label: '六级', full: '大学英语六级', short: '六级', color: 'purple' }
+  };
+
+  const ALL_MODES = ['choice-en', 'choice-cn', 'spell', 'listen', 'cloze', 'timed', 'survival', 'wrongs', 'new', 'review'];
+
+  const MODE_META = {
+    'choice-en': { label: '看英选义', icon: 'eye', tint: 'green', desc: '看到英文单词，快速锁定中文释义', meta: ['10 题', '四选一'] },
+    'choice-cn': { label: '看汉选英', icon: 'swap', tint: 'orange', desc: '根据中文释义，从四个英文里找出正确单词', meta: ['10 题', '四选一'] },
+    'spell': { label: '拼写闯关', icon: 'pen', tint: 'purple', desc: '看释义、听发音，把单词一个字母一个字母拼对', meta: ['10 题', '键盘输入'] },
+    'listen': { label: '听音选义', icon: 'headphones', tint: 'blue', desc: '不看拼写只听发音，考验你的音义反应', meta: ['10 题', '听声辨义'] },
+    'cloze': { label: '语境填空', icon: 'quote', tint: 'yellow', desc: '把单词放回真实例句，在语境里理解它的用法', meta: ['10 题', '四选一'] },
+    'timed': { label: '限时挑战', icon: 'timer', tint: 'red', desc: '60 秒快问快答，答对得分，看看你能答多少题', meta: ['60 秒', '快问快答'] },
+    'survival': { label: '三命闯关', icon: 'heart', tint: 'teal', desc: '只有三条命，连对可以攒倍率，错三次就结束', meta: ['30 题', '三条命'] },
+    'wrongs': { label: '错题特训', icon: 'rotate', tint: 'dark', desc: '把做错的词集中再练一遍，答对就能移出错题本', meta: ['最多 15 词', '答对移出'] },
+    'new': { label: '今日新词', icon: 'sparkles', tint: 'green', desc: '', meta: [] },
+    'review': { label: '到期复习', icon: 'clock', tint: 'orange', desc: '', meta: [] }
+  };
+
+  const PRACTICE_IDS = ['choice-en', 'choice-cn', 'spell', 'listen', 'cloze', 'timed', 'survival', 'wrongs'];
+
+  const ICONS = {
+    home: '<path d="M3.5 10.5 12 3l8.5 7.5"/><path d="M5.5 9.5V20a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9.5"/><path d="M9.5 21v-6h5v6"/>',
+    book: '<path d="M12 6.5C10.3 5 8.2 4.4 4.5 4.5v14c3.7-.1 5.8.5 7.5 2 1.7-1.5 3.8-2.1 7.5-2v-14c-3.7-.1-5.8.5-7.5 2z"/><path d="M12 6.5v14"/>',
+    target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.6"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/>',
+    rotate: '<path d="M3.5 11a8.5 8.5 0 0 1 14.7-4.4L20.5 9"/><path d="M20.5 3.5V9H15"/><path d="M20.5 13a8.5 8.5 0 0 1-14.7 4.4L3.5 15"/><path d="M3.5 20.5V15H9"/>',
+    chart: '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M21.5 20h-19"/>',
+    settings: '<path d="M4 7h9"/><circle cx="17" cy="7" r="2.6"/><path d="M20 17h-9"/><circle cx="7" cy="17" r="2.6"/><path d="M4 12h16"/>',
+    flame: '<path d="M12 2.8c1.1 4.3-3.2 5.6-3.2 9.5a3.2 3.2 0 0 0 6.4 0c0-1.5-.7-2.5-1.4-3.2 3.3 1.2 5.7 3.8 5.7 6.8a7.5 7.5 0 0 1-15 0c0-4.4 4.8-6.2 7.5-13.1z"/>',
+    clock: '<circle cx="12" cy="12" r="8.8"/><path d="M12 7.2V12l3.3 2"/>',
+    check: '<path d="m4.5 12.6 4.6 4.6L19.5 6.6"/>',
+    x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    search: '<circle cx="10.8" cy="10.8" r="6.7"/><path d="m16 16 4.8 4.8"/>',
+    volume: '<path d="M4 9.5v5h3.5L12 18V6L7.5 9.5z"/><path d="M15.3 9.1a4.2 4.2 0 0 1 0 5.8"/><path d="M18 6.4a8.2 8.2 0 0 1 0 11.2"/>',
+    arrowRight: '<path d="M4.5 12h15"/><path d="m13.5 6 6 6-6 6"/>',
+    arrowLeft: '<path d="M19.5 12h-15"/><path d="m10.5 6-6 6 6 6"/>',
+    arrowUpRight: '<path d="M7 17 17 7"/><path d="M8.5 7H17v8.5"/>',
+    eye: '<path d="M2.2 12S5.8 5.2 12 5.2 21.8 12 21.8 12 18.2 18.8 12 18.8 2.2 12 2.2 12z"/><circle cx="12" cy="12" r="3"/>',
+    swap: '<path d="M4 8h14"/><path d="m14 4 4 4-4 4"/><path d="M20 16H6"/><path d="m10 12-4 4 4 4"/>',
+    pen: '<path d="m4 20 1.1-4.7L15.8 4.6a2.8 2.8 0 0 1 4 4L9 19.3z"/><path d="m13.8 6.6 4 4"/><path d="m4 20 4.4-.8"/>',
+    headphones: '<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.6" y="13" width="4.8" height="7.2" rx="2.2"/><rect x="16.6" y="13" width="4.8" height="7.2" rx="2.2"/>',
+    quote: '<path d="M4.5 11.5h4.7v6.8H3.8v-3.6c0-4 1.8-6.4 4.7-7.7"/><path d="M14.8 11.5h4.7v6.8h-5.4v-3.6c0-4 1.8-6.4 4.7-7.7"/>',
+    timer: '<circle cx="12" cy="13.2" r="7.7"/><path d="M12 9.3v3.9l2.6 2.4"/><path d="M9.2 2.5h5.6"/><path d="m18.7 6 1.6-1.6"/>',
+    heart: '<path d="M20.7 5.8a5 5 0 0 0-7.1 0L12 7.4l-1.6-1.6a5 5 0 1 0-7.1 7.1L12 21l8.7-8.1a5 5 0 0 0 0-7.1z"/>',
+    star: '<path d="m12 3.2 2.6 5.5 6 .7-4.4 4.2 1.2 5.9L12 16.6l-5.4 2.9 1.2-5.9L3.4 9.4l6-.7z"/>',
+    trash: '<path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="m6.5 7 .8 12.4a1.8 1.8 0 0 0 1.8 1.6h5.8a1.8 1.8 0 0 0 1.8-1.6L17.5 7"/><path d="M10 11v6M14 11v6"/>',
+    download: '<path d="M12 3.5v12"/><path d="m7.2 10.8 4.8 4.8 4.8-4.8"/><path d="M4.5 20h15"/>',
+    upload: '<path d="M12 16V4"/><path d="m7.2 8.8 4.8-4.8 4.8 4.8"/><path d="M4.5 20h15"/>',
+    shield: '<path d="M12 2.8 4.5 5.8v6c0 4.5 3.2 7.7 7.5 9 4.3-1.3 7.5-4.5 7.5-9v-6z"/><path d="m8.6 12 2.4 2.4 4.5-4.8"/>',
+    copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/>',
+    phone: '<rect x="6.8" y="2.5" width="10.4" height="19" rx="2.6"/><path d="M10.8 18.4h2.4"/>',
+    wifi: '<path d="M2.8 9.2a13 13 0 0 1 18.4 0"/><path d="M6.3 12.7a8 8 0 0 1 11.4 0"/><path d="M9.7 16.2a3.3 3.3 0 0 1 4.6 0"/><circle cx="12" cy="19.3" r="1" fill="currentColor" stroke="none"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.2"/><circle cx="12" cy="7.8" r=".9" fill="currentColor" stroke="none"/>',
+    sparkles: '<path d="m12 3 1.7 4.7L18.5 9.5l-4.8 1.8L12 16l-1.7-4.7L5.5 9.5l4.8-1.8z"/><path d="m18.5 15 .9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9z"/>',
+    play: '<path d="M8.5 5.5v13l10-6.5z" fill="currentColor" stroke="none"/>',
+    refresh: '<path d="M20 7.5v5h-5"/><path d="M4.5 16.5v-5h5"/><path d="M6.6 8.3a7 7 0 0 1 11.6-1.8L20 12.5"/><path d="M17.4 15.7a7 7 0 0 1-11.6 1.8L3.5 11.5"/>',
+    lock: '<rect x="4.5" y="10" width="15" height="10.5" rx="2.2"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10"/>'
+  };
+
+  const LOGO_SVG = '<svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="18" fill="#125c48"/><circle cx="55" cy="-4" r="22" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="5"/><rect x="13" y="36" width="10" height="14" rx="3" fill="#d8f36c"/><rect x="27" y="27" width="10" height="23" rx="3" fill="#fffdf8"/><rect x="41" y="17" width="10" height="33" rx="3" fill="#fffdf8"/><circle cx="46" cy="13" r="4" fill="#ff8a5b"/></svg>';
+
+  /* ----------------------------- Utilities ----------------------------- */
+
+  const $ = (selector, root) => (root || document).querySelector(selector);
+  const $$ = (selector, root) => Array.from((root || document).querySelectorAll(selector));
+
+  function icon(name, extra) {
+    const body = ICONS[name] || ICONS.info;
+    return '<svg class="icon ' + (extra || '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + body + '</svg>';
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  const escapeAttr = escapeHtml;
+
+  function pad2(n) { return String(n).padStart(2, '0'); }
+  function toDayString(date) { return date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate()); }
+  function todayStr() { return toDayString(new Date()); }
+  function dateFromDay(day) { const p = String(day).split('-').map(Number); return new Date(p[0], p[1] - 1, p[2], 12, 0, 0); }
+  function shiftDay(day, amount) { const d = dateFromDay(day); d.setDate(d.getDate() + amount); return toDayString(d); }
+  function isValidDay(value) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return false;
+    const d = dateFromDay(value);
+    return !isNaN(d.getTime()) && toDayString(d) === value;
+  }
+  function dayDiff(a, b) { return Math.round((dateFromDay(a).getTime() - dateFromDay(b).getTime()) / 86400000); }
+  function formatDayShort(day) { const d = dateFromDay(day); return (d.getMonth() + 1) + '月' + d.getDate() + '日'; }
+  function formatDayDot(day) { const d = dateFromDay(day); return pad2(d.getMonth() + 1) + '.' + pad2(d.getDate()); }
+  function formatDue(day) {
+    if (!day) return '待安排';
+    const diff = dayDiff(day, todayStr());
+    if (diff <= 0) return '今天';
+    if (diff === 1) return '明天';
+    if (diff === 2) return '后天';
+    return formatDayShort(day);
+  }
+  function formatRecentTime(ms) {
+    if (!ms) return '';
+    const d = new Date(ms);
+    const diff = Date.now() - ms;
+    if (diff >= 0 && diff < 3600000) return Math.max(1, Math.floor(diff / 60000)) + ' 分钟前';
+    if (diff >= 0 && diff < 86400000) return Math.max(1, Math.floor(diff / 3600000)) + ' 小时前';
+    return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+  }
+  function clampInt(value, min, max, fallback) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return fallback || 0;
+    return Math.max(min, Math.min(max, Math.floor(n)));
+  }
+  function shuffle(list) {
+    const arr = list.slice();
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+    }
+    return arr;
+  }
+  function sample(list, count) { return shuffle(list).slice(0, Math.max(0, count)); }
+  function pickRandom(list) { return list[Math.floor(Math.random() * list.length)]; }
+  function normalizeSpelling(value) {
+    return String(value || '')
+      .replace(/[’‘]/g, "'").replace(/[–—]/g, '-')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase().trim().replace(/\s+/g, ' ');
+  }
+  function escapeRegExp(value) { return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+  function highlightWord(text, word) {
+    const raw = String(text || '');
+    let re;
+    try { re = new RegExp(escapeRegExp(word), 'gi'); } catch (err) { return escapeHtml(raw); }
+    let out = '';
+    let last = 0;
+    let match;
+    let safety = 0;
+    while ((match = re.exec(raw)) !== null && safety < 20) {
+      safety++;
+      if (match[0].length === 0) { re.lastIndex++; continue; }
+      out += escapeHtml(raw.slice(last, match.index)) + '<mark>' + escapeHtml(match[0]) + '</mark>';
+      last = match.index + match[0].length;
+    }
+    return out + escapeHtml(raw.slice(last));
+  }
+
+  function clozeBlankHtml(sentence, word) {
+    const raw = String(sentence || '');
+    let re;
+    try { re = new RegExp(escapeRegExp(word), 'i'); } catch (err) { return escapeHtml(raw); }
+    const match = re.exec(raw);
+    if (!match) return escapeHtml(raw);
+    return escapeHtml(raw.slice(0, match.index)) + '<span class="cloze-gap">____</span>' + escapeHtml(raw.slice(match.index + match[0].length));
+  }
+
+  /* ----------------------------- Storage ----------------------------- */
+
+  function defaultProfile() {
+    return {
+      version: 1,
+      xp: 0,
+      daily: {},
+      progress: {},
+      best: { timed: 0, survival: 0 },
+      modeStats: {},
+      settings: { level: 'all', dailyNew: 10, accent: 'uk', sound: true }
+    };
+  }
+
+  function normalizeState(raw) {
+    const out = defaultProfile();
+    if (!raw || typeof raw !== 'object') return out;
+    out.xp = clampInt(raw.xp, 0, 100000000, 0);
+    const rawSettings = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
+    out.settings.level = Object.prototype.hasOwnProperty.call(LEVELS, rawSettings.level) ? rawSettings.level : 'all';
+    out.settings.dailyNew = NEW_PER_DAY.indexOf(Number(rawSettings.dailyNew)) >= 0 ? Number(rawSettings.dailyNew) : 10;
+    out.settings.accent = rawSettings.accent === 'us' ? 'us' : 'uk';
+    out.settings.sound = rawSettings.sound === false ? false : true;
+
+    if (raw.best && typeof raw.best === 'object') {
+      out.best.timed = clampInt(raw.best.timed, 0, 100000, 0);
+      out.best.survival = clampInt(raw.best.survival, 0, 100000000, 0);
+    }
+
+    if (raw.progress && typeof raw.progress === 'object') {
+      const keys = Object.keys(raw.progress).slice(0, 8000);
+      for (const key of keys) {
+        if (!/^\d+$/.test(key)) continue;
+        const id = Number(key);
+        if (!WORD_BY_ID.has(id)) continue;
+        const e = raw.progress[key];
+        if (!e || typeof e !== 'object') continue;
+        const entry = {
+          favorite: e.favorite === true,
+          wrong: clampInt(e.wrong, 0, 100000, 0),
+          correct: clampInt(e.correct, 0, 100000, 0),
+          streak: clampInt(e.streak, 0, 100, 0),
+          interval: clampInt(e.interval, 0, 365, 0),
+          due: isValidDay(e.due) ? e.due : null,
+          seenDay: isValidDay(e.seenDay) ? e.seenDay : null,
+          lastDay: isValidDay(e.lastDay) ? e.lastDay : null,
+          inWrong: e.inWrong === true,
+          lastResult: e.lastResult === 'correct' || e.lastResult === 'wrong' ? e.lastResult : null,
+          lastAnswer: clampInt(e.lastAnswer, 0, 9000000000000, 0)
+        };
+        if (entry.favorite || entry.wrong > 0 || entry.correct > 0 || entry.seenDay || entry.inWrong) out.progress[key] = entry;
+      }
+    }
+
+    if (raw.daily && typeof raw.daily === 'object') {
+      const keys = Object.keys(raw.daily).slice(-1500);
+      for (const day of keys) {
+        if (!isValidDay(day)) continue;
+        const d = raw.daily[day];
+        if (!d || typeof d !== 'object') continue;
+        const row = {
+          answered: clampInt(d.answered, 0, 100000, 0),
+          correct: clampInt(d.correct, 0, 100000, 0),
+          newWords: clampInt(d.newWords, 0, 10000, 0),
+          xp: clampInt(d.xp, 0, 10000000, 0)
+        };
+        if (row.answered > 0 || row.xp > 0 || row.newWords > 0) out.daily[day] = row;
+      }
+    }
+
+    if (raw.modeStats && typeof raw.modeStats === 'object') {
+      for (const mode of ALL_MODES) {
+        const m = raw.modeStats[mode];
+        if (!m || typeof m !== 'object') continue;
+        const row = {
+          sessions: clampInt(m.sessions, 0, 1000000, 0),
+          answered: clampInt(m.answered, 0, 100000000, 0),
+          correct: clampInt(m.correct, 0, 100000000, 0),
+          xp: clampInt(m.xp, 0, 100000000, 0)
+        };
+        if (row.sessions > 0 || row.answered > 0) out.modeStats[mode] = row;
+      }
+    }
+    return out;
+  }
+
+  function loadState() {
+    try {
+      const text = window.localStorage.getItem(STORE_KEY);
+      if (!text) return defaultProfile();
+      return normalizeState(JSON.parse(text));
+    } catch (err) {
+      return defaultProfile();
+    }
+  }
+
+  let state = loadState();
+  let storageWarned = false;
+
+  function saveState() {
+    try {
+      window.localStorage.setItem(STORE_KEY, JSON.stringify(state));
+      return true;
+    } catch (err) {
+      if (!storageWarned) {
+        storageWarned = true;
+        showToast('浏览器未能保存学习进度，请检查存储权限或隐私模式', 'info');
+      }
+      return false;
+    }
+  }
+
+  function ensureEntry(id) {
+    const key = String(id);
+    if (!state.progress[key]) {
+      state.progress[key] = {
+        favorite: false, wrong: 0, correct: 0, streak: 0, interval: 0,
+        due: null, seenDay: null, lastDay: null, inWrong: false,
+        lastResult: null, lastAnswer: 0
+      };
+    }
+    return state.progress[key];
+  }
+
+  function ensureDaily(day) {
+    if (!state.daily[day]) state.daily[day] = { answered: 0, correct: 0, newWords: 0, xp: 0 };
+    return state.daily[day];
+  }
+
+  function ensureModeStat(mode) {
+    if (!state.modeStats[mode]) state.modeStats[mode] = { sessions: 0, answered: 0, correct: 0, xp: 0 };
+    return state.modeStats[mode];
+  }
+
+  /* ----------------------------- Domain helpers ----------------------------- */
+
+  function wordById(id) { return WORD_BY_ID.get(Number(id)); }
+  function currentLevel() { return state.settings.level; }
+  function activeWords() {
+    const level = currentLevel();
+    if (level === 'cet4') return WORDS.filter((w) => w.l === 4);
+    if (level === 'cet6') return WORDS.filter((w) => w.l === 6);
+    return WORDS;
+  }
+  function statusFromEntry(e) {
+    if (!e || !e.seenDay) return 'new';
+    return e.interval >= 7 ? 'mastered' : 'learning';
+  }
+  function statusOf(id) { return statusFromEntry(state.progress[String(id)]); }
+  function statusLabel(status) {
+    return status === 'mastered' ? '已掌握' : status === 'learning' ? '学习中' : '新词';
+  }
+  function levelLabel(word) { return word.l === 6 ? '六级' : '四级'; }
+  function countsForActive() {
+    const counts = { total: 0, new: 0, learning: 0, mastered: 0, favorite: 0, wrong: 0, due: 0 };
+    const today = todayStr();
+    for (const w of activeWords()) {
+      counts.total++;
+      const e = state.progress[String(w.id)];
+      const st = statusFromEntry(e);
+      counts[st]++;
+      if (e) {
+        if (e.favorite) counts.favorite++;
+        if (e.inWrong) counts.wrong++;
+        if (e.seenDay && e.due && e.due <= today) counts.due++;
+      }
+    }
+    return counts;
+  }
+  function dueIdsActive() {
+    const today = todayStr();
+    const ids = [];
+    for (const w of activeWords()) {
+      const e = state.progress[String(w.id)];
+      if (e && e.seenDay && e.due && e.due <= today) ids.push(w.id);
+    }
+    return ids;
+  }
+  function newDoneToday() {
+    const today = todayStr();
+    const todayRow = state.daily[today];
+    const learned = todayRow ? Math.max(0, todayRow.newWords || 0) : 0;
+    return Math.min(state.settings.dailyNew, learned);
+  }
+  function newRemainingToday() { return Math.max(0, state.settings.dailyNew - newDoneToday()); }
+  function unseenIdsActive() {
+    const ids = [];
+    for (const w of activeWords()) {
+      const e = state.progress[String(w.id)];
+      if (!e || !e.seenDay) ids.push(w.id);
+    }
+    return shuffle(ids);
+  }
+  function wrongIdsActive() {
+    const today = todayStr();
+    return activeWords().filter((w) => {
+      const e = state.progress[String(w.id)];
+      return e && e.inWrong;
+    }).sort((a, b) => (state.progress[String(b.id)].lastAnswer || 0) - (state.progress[String(a.id)].lastAnswer || 0)).map((w) => w.id);
+  }
+  function dailyWord() {
+    const list = activeWords().filter((w) => /^[a-zA-Z]+$/.test(w.w) && w.w.length >= 5 && w.w.length <= 12);
+    if (!list.length) return WORDS[0] || null;
+    let h = 7;
+    const seed = todayStr();
+    for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) % 1000003;
+    return list[h % list.length];
+  }
+  function firstDefinition(def) {
+    return String(def || '').split(/[；;]/)[0].trim();
+  }
+
+  function streakInfo() {
+    const today = todayStr();
+    let cursor = state.daily[today] && state.daily[today].answered > 0 ? today : shiftDay(today, -1);
+    let current = 0;
+    let guard = 0;
+    while (state.daily[cursor] && state.daily[cursor].answered > 0 && guard < 5000) {
+      current++;
+      cursor = shiftDay(cursor, -1);
+      guard++;
+    }
+    const activeDays = Object.keys(state.daily).filter((d) => state.daily[d] && state.daily[d].answered > 0).sort();
+    let longest = 0;
+    let run = 0;
+    let prev = null;
+    for (const day of activeDays) {
+      if (prev && dayDiff(day, prev) === 1) run++;
+      else run = 1;
+      if (run > longest) longest = run;
+      prev = day;
+    }
+    return { current, longest, totalDays: activeDays.length, todayDone: !!(state.daily[today] && state.daily[today].answered > 0), activeDays };
+  }
+
+  function xpInfo() {
+    const level = Math.floor(state.xp / XP_PER_LEVEL) + 1;
+    const inLevel = state.xp % XP_PER_LEVEL;
+    const names = ['初识词阶', '稳步积累', '渐入佳境', '词海泛舟', '词力全开', '词汇行者', '词林高手'];
+    return { level, inLevel, need: XP_PER_LEVEL - inLevel, percent: Math.round((inLevel / XP_PER_LEVEL) * 100), name: names[Math.min(level - 1, names.length - 1)] };
+  }
+
+  /* ----------------------------- UI state ----------------------------- */
+
+  const ui = {
+    route: 'home',
+    library: { query: '', status: 'all', page: 1 },
+    modal: null,
+    lastFocus: null,
+    lastDay: todayStr()
+  };
+  let activeSession = null;
+  let activeTimer = null;
+  let audioCtx = null;
+  let speechToken = 0;
+
+  const ROUTES = ['home', 'library', 'practice', 'mistakes', 'stats', 'session'];
+  const NAV_ITEMS = [
+    { id: 'home', label: '首页', short: '首页', icon: 'home' },
+    { id: 'library', label: '单词词库', short: '词库', icon: 'book' },
+    { id: 'practice', label: '练习场', short: '练词', icon: 'target' },
+    { id: 'mistakes', label: '错题本', short: '错题', icon: 'rotate' },
+    { id: 'stats', label: '学习数据', short: '数据', icon: 'chart' }
+  ];
+
+  function formatNumber(n) { return Number(n || 0).toLocaleString('en-US'); }
+
+  function greeting() {
+    const h = new Date().getHours();
+    if (h < 5) return '夜深了';
+    if (h < 11) return '早上好';
+    if (h < 14) return '中午好';
+    if (h < 18) return '下午好';
+    return '晚上好';
+  }
+
+  function parseRoute() {
+    const raw = String(location.hash || '').replace(/^#\/?/, '').split('?')[0].split('/')[0];
+    return ROUTES.indexOf(raw) >= 0 ? raw : 'home';
+  }
+
+  function navigate(route) {
+    if (ROUTES.indexOf(route) < 0 || route === 'session') return;
+    if (ui.route === route && !activeSession) { window.scrollTo(0, 0); return; }
+    location.hash = '#/' + route;
+  }
+
+  function showToast(message, iconName, duration) {
+    const root = $('#toastRoot');
+    if (!root) return;
+    while (root.children.length >= 3) root.removeChild(root.firstElementChild);
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.innerHTML = icon(iconName || 'info', 'icon--sm') + '<span>' + escapeHtml(message) + '</span>';
+    root.appendChild(el);
+    const ms = duration || 2600;
+    window.setTimeout(() => {
+      el.classList.add('is-leaving');
+      window.setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 260);
+    }, ms);
+  }
+
+  /* ----------------------------- Chrome ----------------------------- */
+
+  function renderChrome() {
+    const counts = countsForActive();
+    const level = currentLevel();
+    const streak = streakInfo();
+    const dayWord = dailyWord();
+
+    const sidebar = $('#sidebar');
+    sidebar.innerHTML =
+      '<a class="brand" href="#/home" aria-label="词阶 首页">' +
+        '<span class="brand-mark">' + LOGO_SVG + '</span>' +
+        '<span class="brand-text"><span class="brand-name">词阶</span><span class="brand-sub">CET 4 · 6 VOCAB</span></span>' +
+      '</a>' +
+      '<div><p class="nav-label">LEARN</p><nav class="side-nav" aria-label="主导航">' +
+        NAV_ITEMS.map((item) => (
+          '<a class="nav-item' + (ui.route === item.id ? ' is-active' : '') + '" href="#/' + item.id + '"' + (ui.route === item.id ? ' aria-current="page"' : '') + '>' +
+            icon(item.icon) + '<span>' + item.label + '</span>' +
+            (item.id === 'mistakes' && counts.wrong > 0 ? '<span class="nav-badge">' + counts.wrong + '</span>' : '') +
+            '<span class="nav-dot"></span>' +
+          '</a>'
+        )).join('') +
+      '</nav></div>' +
+      '<div class="sidebar-spacer"></div>' +
+      (dayWord
+        ? '<button type="button" class="sidebar-quote" data-action="open-word" data-id="' + dayWord.id + '" aria-label="查看今日一词 ' + escapeAttr(dayWord.w) + '">' +
+            '<span class="quote-label">' + icon('sparkles', 'icon--sm') + ' 今日一词</span>' +
+            '<p>' + escapeHtml(dayWord.w) + '</p>' +
+            '<span class="tr">' + escapeHtml(firstDefinition(dayWord.d)) + '</span>' +
+          '</button>'
+        : '') +
+      '<div class="sidebar-foot">' + formatNumber(WORDS.length) + ' 个词 · 只做单词<br>进度仅保存在这台设备</div>';
+
+    const topbar = $('#topbar');
+    topbar.innerHTML =
+      '<a class="topbar-mobile-brand brand" href="#/home" aria-label="词阶 首页">' +
+        '<span class="brand-mark">' + LOGO_SVG + '</span><span class="brand-name">词阶</span>' +
+      '</a>' +
+      '<div class="level-switch" role="group" aria-label="学习范围">' +
+        '<span class="level-label">学习范围</span>' +
+        '<div class="level-chips">' +
+          Object.keys(LEVELS).map((key) => (
+            '<button type="button" class="level-chip' + (level === key ? ' is-active' : '') + '" data-action="set-level" data-level="' + key + '" aria-pressed="' + (level === key ? 'true' : 'false') + '">' + LEVELS[key].label + '</button>'
+          )).join('') +
+        '</div>' +
+      '</div>' +
+      '<div class="topbar-right">' +
+        '<span class="streak-pill' + (streak.current > 0 ? ' is-hot' : '') + '" title="连续学习天数">' + icon('flame') + '<span>' + streak.current + '<small> 天连续</small></span></span>' +
+        '<button type="button" class="icon-btn" data-action="open-settings" aria-label="打开设置" title="设置">' + icon('settings') + '</button>' +
+      '</div>';
+
+    const bottom = $('#bottomNav');
+    bottom.innerHTML = NAV_ITEMS.map((item) => (
+      '<a class="bottom-item' + (ui.route === item.id ? ' is-active' : '') + '" href="#/' + item.id + '"' + (ui.route === item.id ? ' aria-current="page"' : '') + '>' +
+        icon(item.icon) + '<span>' + item.short + '</span>' +
+        (item.id === 'mistakes' && counts.wrong > 0 ? '<span class="bottom-badge">' + (counts.wrong > 99 ? '99+' : counts.wrong) + '</span>' : '') +
+      '</a>'
+    )).join('');
+  }
+
+  /* ----------------------------- Home ----------------------------- */
+
+  function modeCardHtml(modeId, counts) {
+    const meta = MODE_META[modeId];
+    if (!meta) return '';
+    const c = counts || countsForActive();
+    let parts = meta.meta.slice();
+    let best = '';
+    if (modeId === 'timed') {
+      if (state.best.timed > 0) best = '<span class="best">最高 ' + state.best.timed + ' 题</span>';
+    } else if (modeId === 'survival') {
+      if (state.best.survival > 0) best = '<span class="best">最高 ' + state.best.survival + ' 分</span>';
+    } else if (modeId === 'wrongs') {
+      parts = c.wrong > 0 ? ['错题本 ' + c.wrong + ' 词', '答对移出'] : ['错题本', '暂无错题'];
+      if (c.wrong > 0) best = '<span class="best">待清 ' + c.wrong + '</span>';
+    }
+    const desc = modeId === 'wrongs' && c.wrong === 0 ? '错题本现在是空的，先去练习场闯几关，答错的词会自动收进来' : meta.desc;
+    return (
+      '<button type="button" class="mode-card mode-card--' + meta.tint + (modeId === 'wrongs' ? ' mode-card--dark' : '') + '" data-action="start-session" data-mode="' + modeId + '" aria-label="' + escapeAttr(meta.label + '：' + desc) + '">' +
+        '<span class="mode-icon">' + icon(meta.icon) + '</span>' +
+        '<span class="mode-arrow">' + icon('arrowUpRight') + '</span>' +
+        '<span class="mode-title">' + meta.label + '</span>' +
+        '<span class="mode-desc">' + escapeHtml(desc) + '</span>' +
+        '<span class="mode-meta">' +
+          (parts[0] ? '<span>' + escapeHtml(parts[0]) + '</span>' : '') +
+          (parts[1] ? '<span class="sep optional"></span><span class="optional">' + escapeHtml(parts[1]) + '</span>' : '') +
+          best +
+        '</span>' +
+      '</button>'
+    );
+  }
+
+  function homePageHtml() {
+    const counts = countsForActive();
+    const level = currentLevel();
+    const dailyNew = state.settings.dailyNew;
+    const newDone = newDoneToday();
+    const remaining = Math.max(0, dailyNew - newDone);
+    const newTake = Math.min(remaining, counts.new);
+    const due = counts.due;
+    const dueTake = Math.min(due, MAX_REVIEW);
+    const ringC = 2 * Math.PI * 48;
+    const pct = Math.min(1, dailyNew > 0 ? newDone / dailyNew : 0);
+    const offset = ringC * (1 - pct);
+
+    let desc;
+    if (due > 0) {
+      desc = '有 ' + due + ' 个词到了复习时间。先花两分钟巩固，再认识 ' + newTake + ' 个新词，记忆会更牢。';
+    } else if (newTake > 0) {
+      desc = '今日还有 ' + newTake + ' 个新词等你认识。看、听、拼、用，一组题就把它们记下来。';
+    } else if (counts.new === 0) {
+      desc = '这个范围的新词已经全部见过。接下来交给复习和巩固，或者换个级别继续积累。';
+    } else {
+      desc = '今天的复习与新词都已清零。想多练一会儿，就从下面的练习场里挑一个。';
+    }
+
+    let primary;
+    let ghost = '';
+    if (due > 0) {
+      primary = '<button type="button" class="hero-btn hero-btn--lime" data-action="start-session" data-mode="review">' + icon('rotate', 'icon--sm') + '复习 ' + dueTake + ' 个到期词</button>';
+      if (newTake > 0) ghost = '<button type="button" class="hero-btn hero-btn--ghost" data-action="start-session" data-mode="new">' + icon('sparkles', 'icon--sm') + '学 ' + newTake + ' 个新词</button>';
+    } else if (newTake > 0) {
+      primary = '<button type="button" class="hero-btn hero-btn--lime" data-action="start-session" data-mode="new">' + icon('sparkles', 'icon--sm') + '学习 ' + newTake + ' 个新词</button>';
+      ghost = '<button type="button" class="hero-btn hero-btn--ghost" data-action="start-session" data-mode="choice-en">' + icon('target', 'icon--sm') + '自由练一组</button>';
+    } else {
+      primary = '<button type="button" class="hero-btn hero-btn--lime" data-action="start-session" data-mode="choice-en">' + icon('target', 'icon--sm') + '自由练一组</button>';
+      ghost = '<button type="button" class="hero-btn hero-btn--ghost" data-action="navigate" data-route="library">' + icon('book', 'icon--sm') + '逛逛词库</button>';
+    }
+
+    const hero =
+      '<section class="hero" aria-labelledby="heroTitle">' +
+        '<div class="hero-orbit"><i></i></div>' +
+        '<div class="hero-copy">' +
+          '<span class="hero-kicker"><span class="dot"></span>' + greeting() + ' · ' + LEVELS[level].full + '词库</span>' +
+          '<h1 id="heroTitle">今天，再拿下一组<span class="hl">好词</span>。</h1>' +
+          '<p class="hero-desc">' + desc + '</p>' +
+          '<div class="hero-actions">' + primary + ghost + '</div>' +
+          '<div class="hero-note"><span>' + icon('check') + '每日新词 ' + dailyNew + ' 个</span><span>' + icon('clock') + '到期自动复习</span><span>' + icon('shield') + '进度只存本机</span></div>' +
+        '</div>' +
+        '<div class="hero-side">' +
+          '<div class="hero-card">' +
+            '<div class="hero-card-head"><span>今日新词</span>' +
+              (due > 0 ? '<span class="pill is-due">' + due + ' 词待复习</span>' : '<span class="pill pill--glass">复习已清空</span>') +
+            '</div>' +
+            '<div class="hero-card-body">' +
+              '<div class="progress-ring" role="img" aria-label="今日新词 ' + newDone + ' / ' + dailyNew + '">' +
+                '<svg viewBox="0 0 120 120" aria-hidden="true">' +
+                  '<circle class="track" cx="60" cy="60" r="48" fill="none" stroke-width="8"></circle>' +
+                  '<circle class="bar" cx="60" cy="60" r="48" fill="none" stroke-width="8" stroke-dasharray="' + ringC.toFixed(2) + '" stroke-dashoffset="' + offset.toFixed(2) + '"></circle>' +
+                '</svg>' +
+                '<div class="ring-center"><strong>' + newDone + '<small>/' + dailyNew + '</small></strong><span>今日新词</span></div>' +
+              '</div>' +
+              '<div class="hero-stats">' +
+                '<div class="hero-mini is-due"><span>待复习</span><strong>' + due + '<small>词</small></strong></div>' +
+                '<div class="hero-mini is-xp"><span>累计经验</span><strong>' + state.xp + '<small>XP</small></strong></div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="hero-card-foot"><span>当前范围 · ' + LEVELS[level].full + '</span><strong>' + counts.mastered + ' 词已掌握</strong></div>' +
+          '</div>' +
+        '</div>' +
+      '</section>';
+
+    const modes =
+      '<section class="section" aria-labelledby="modesTitle">' +
+        '<div class="section-head"><div><h2 id="modesTitle">今天想怎么练？</h2><p>按心情挑一个。每组 10 题左右，几分钟就能完成。</p></div>' +
+          '<a class="section-link" href="#/practice">全部玩法 ' + icon('arrowRight') + '</a></div>' +
+        '<div class="mode-grid">' + PRACTICE_IDS.map((id) => modeCardHtml(id, counts)).join('') + '</div>' +
+      '</section>';
+
+    const foot =
+      '<div class="foot-strip">' +
+        '<div class="facts">' +
+          '<span><i></i><b>' + formatNumber(WORDS.length) + '</b> 个四六级词</span>' +
+          '<span><i></i>四级 <b>4,025</b> · 六级 <b>1,253</b></span>' +
+          '<span><i></i>当前范围 <b>' + formatNumber(counts.total) + '</b> 词</span>' +
+        '</div>' +
+        '<a href="#/stats">词库来源与许可 ' + icon('arrowUpRight', 'icon--sm') + '</a>' +
+      '</div>';
+
+    return '<div class="page">' + hero + modes + foot + '</div>';
+  }
+
+  function practicePageHtml() {
+    const counts = countsForActive();
+    return (
+      '<div class="page">' +
+        '<div class="page-head"><div><p class="eyebrow">PRACTICE ARENA</p><h1 class="page-title">练习场</h1>' +
+          '<p class="page-sub">八种玩法，只围绕一件事：把' + LEVELS[currentLevel()].full + '的单词记牢、用对。答错的词会自动进入错题本。</p></div></div>' +
+        '<div class="mode-grid">' + PRACTICE_IDS.map((id) => modeCardHtml(id, counts)).join('') + '</div>' +
+        '<div class="guide-strip">' + icon('info') +
+          '<span><b>怎么选？</b> 想快速认词：先玩「看英选义」和「看汉选英」；想记牢拼写：试试「拼写闯关」和「语境填空」；想检验手感：挑战「限时挑战」与「三命闯关」。答错会自动收进错题本，在「错题特训」里答对就能移出。</span>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  /* ----------------------------- Library ----------------------------- */
+
+  function filteredLibrary() {
+    const status = ui.library.status;
+    const query = ui.library.query.trim().toLowerCase();
+    const list = activeWords();
+    const result = [];
+    for (const w of list) {
+      const e = state.progress[String(w.id)];
+      if (status !== 'all') {
+        if (status === 'favorite') { if (!e || !e.favorite) continue; }
+        else if (status === 'wrong') { if (!e || !e.inWrong) continue; }
+        else if (statusFromEntry(e) !== status) continue;
+      }
+      if (query) {
+        const hay = (w.w + ' ' + w.d).toLowerCase();
+        if (hay.indexOf(query) < 0) continue;
+      }
+      result.push(w);
+    }
+    return result;
+  }
+
+  function libraryRowHtml(w) {
+    const e = state.progress[String(w.id)];
+    const st = statusFromEntry(e);
+    return (
+      '<div class="lib-row" role="button" tabindex="0" data-action="open-word" data-id="' + w.id + '" aria-label="查看单词 ' + escapeAttr(w.w) + ' 的详情">' +
+        '<div class="lib-word"><strong>' + escapeHtml(w.w) + '</strong><span class="lib-ipa">' + escapeHtml(w.p) + '</span></div>' +
+        '<div class="lib-def">' + escapeHtml(w.d) + '</div>' +
+        '<div class="lib-meta">' +
+          '<span class="pill pill--cet' + w.l + '">' + levelLabel(w) + '</span>' +
+          '<span class="pill pill--' + st + '">' + statusLabel(st) + '</span>' +
+          (e && e.favorite ? '<span class="pill pill--favorite">' + icon('star', 'icon--sm') + ' 收藏</span>' : '') +
+          (e && e.inWrong ? '<span class="pill pill--wrong">错题</span>' : '') +
+        '</div>' +
+        '<button type="button" class="speak-btn" data-action="speak" data-id="' + w.id + '" aria-label="朗读 ' + escapeAttr(w.w) + '" title="朗读单词">' + icon('volume') + '</button>' +
+      '</div>'
+    );
+  }
+
+  function libraryResultsHtml() {
+    const list = filteredLibrary();
+    const total = list.length;
+    const perPage = 60;
+    const visible = Math.min(total, ui.library.page * perPage);
+    let html =
+      '<div class="lib-meta-line"><span>找到 <strong>' + formatNumber(total) + '</strong> 个词' +
+        (total > 0 ? '，当前显示前 ' + visible + ' 个' : '') +
+      '</span><span class="sort-note">' + icon('info') + '按词表顺序排列 · 点击任意单词查看例句与详情</span></div>';
+    if (!total) {
+      html +=
+        '<div class="empty">' +
+          '<div class="empty-art">' + icon('search') + '</div>' +
+          '<h3>没有找到匹配的单词</h3>' +
+          '<p>换个关键词，或者试试「全部」状态。也可以清空搜索后慢慢浏览整个词库。</p>' +
+          '<button type="button" class="btn btn--soft btn--sm" data-action="reset-library">清空筛选与搜索</button>' +
+        '</div>';
+      return html;
+    }
+    html +=
+      '<div class="lib-list" role="list">' +
+        '<div class="lib-head-row" aria-hidden="true"><span>单词 / 音标</span><span>中文释义</span><span>级别 / 状态</span><span>朗读</span></div>' +
+        list.slice(0, visible).map(libraryRowHtml).join('') +
+      '</div>';
+    if (visible < total) {
+      html +=
+        '<div class="lib-more"><button type="button" class="load-more-btn" data-action="load-more">' +
+          '再加载 60 个 <small>剩余 ' + formatNumber(total - visible) + ' 个</small>' + icon('arrowRight', 'icon--sm') +
+        '</button></div>';
+    }
+    return html;
+  }
+
+  function libraryPageHtml() {
+    const counts = countsForActive();
+    const filters = [
+      ['all', '全部', counts.total], ['new', '新词', counts.new], ['learning', '学习中', counts.learning],
+      ['mastered', '已掌握', counts.mastered], ['favorite', '收藏', counts.favorite], ['wrong', '错题', counts.wrong]
+    ];
+    const status = ui.library.status;
+    return (
+      '<div class="page">' +
+        '<div class="page-head"><div><p class="eyebrow">WORD LIBRARY</p><h1 class="page-title">单词词库</h1>' +
+          '<p class="page-sub">当前范围：' + LEVELS[currentLevel()].full + '，共 ' + formatNumber(counts.total) + ' 个词。可搜英文或中文释义，点击单词看音标、例句与学习状态。</p></div></div>' +
+        '<div class="library-toolbar">' +
+          '<label class="search-box">' + icon('search') +
+            '<input id="libSearch" type="text" inputmode="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="搜索英文单词或中文释义，例如 abandon / 放弃" value="' + escapeAttr(ui.library.query) + '" aria-label="搜索英文单词或中文释义">' +
+            '<button type="button" class="search-clear" id="libClear" data-action="clear-search" aria-label="清空搜索"' + (ui.library.query ? '' : ' hidden') + '>' + icon('x') + '</button>' +
+            '<span class="search-hint">支持中英文</span>' +
+          '</label>' +
+          '<div class="filter-chips" role="group" aria-label="按学习状态筛选">' +
+            filters.map((f) => (
+              '<button type="button" class="filter-chip' + (status === f[0] ? ' is-active' : '') + '" data-action="set-filter" data-filter="' + f[0] + '" aria-pressed="' + (status === f[0] ? 'true' : 'false') + '">' + f[1] + ' <b>' + formatNumber(f[2]) + '</b></button>'
+            )).join('') +
+          '</div>' +
+        '</div>' +
+        '<div id="libraryResults">' + libraryResultsHtml() + '</div>' +
+      '</div>'
+    );
+  }
+
+  function refreshLibraryResults() {
+    const box = $('#libraryResults');
+    if (box) box.innerHTML = libraryResultsHtml();
+    const clear = $('#libClear');
+    if (clear) clear.hidden = !ui.library.query;
+  }
+
+  /* ----------------------------- Mistakes ----------------------------- */
+
+  function mistakesPageHtml() {
+    const ids = wrongIdsActive();
+    const counts = countsForActive();
+    let content;
+    if (!ids.length) {
+      content =
+        '<div class="empty">' +
+          '<div class="empty-art">' + icon('rotate') + '</div>' +
+          '<h3>错题本还是空的</h3>' +
+          '<p>练习场里答错的词会自动收进这里。每答对一次就移出一个，之后按间隔复习、多次都记得，才会从“学习中”变成“已掌握”。现在去闯几关吧。</p>' +
+          '<button type="button" class="btn btn--primary" data-action="navigate" data-route="practice">' + icon('target') + '去练习场</button>' +
+        '</div>';
+    } else {
+      const rows = ids.map((id) => {
+        const w = wordById(id);
+        const e = state.progress[String(id)];
+        if (!w || !e) return '';
+        const st = statusFromEntry(e);
+        return (
+          '<div class="mistake-item">' +
+            '<div class="mi-main">' +
+              '<div class="mi-title"><strong>' + escapeHtml(w.w) + '</strong><span class="mi-ipa">' + escapeHtml(w.p) + '</span>' +
+                '<span class="pill pill--cet' + w.l + '">' + levelLabel(w) + '</span>' +
+                '<span class="pill pill--' + st + '">' + statusLabel(st) + '</span>' +
+              '</div>' +
+              '<div class="mi-def">' + escapeHtml(w.d) + '</div>' +
+              '<div class="mi-sub"><span class="mi-wrong-count">已答错 ' + e.wrong + ' 次</span>' +
+                '<span>' + (e.lastResult === 'correct' ? '最近一次答对' : '最近一次答错') + '</span>' +
+                (e.due ? '<span>下次复习 ' + formatDue(e.due) + '</span>' : '') +
+              '</div>' +
+            '</div>' +
+            '<div class="mi-actions">' +
+              '<button type="button" class="icon-btn" data-action="speak" data-id="' + w.id + '" aria-label="朗读 ' + escapeAttr(w.w) + '" title="朗读">' + icon('volume') + '</button>' +
+              '<button type="button" class="icon-btn" data-action="open-word" data-id="' + w.id + '" aria-label="查看 ' + escapeAttr(w.w) + ' 的详情" title="查看详情">' + icon('eye') + '</button>' +
+              '<button type="button" class="btn btn--dark btn--xs" data-action="start-session" data-mode="wrongs" data-id="' + w.id + '">' + icon('play', 'icon--sm') + '练这个词</button>' +
+              '<button type="button" class="btn btn--danger btn--xs" data-action="remove-wrong" data-id="' + w.id + '" aria-label="将 ' + escapeAttr(w.w) + ' 移出错题本">' + icon('x', 'icon--sm') + '移出</button>' +
+            '</div>' +
+          '</div>'
+        );
+      }).join('');
+      content =
+        '<div class="mistake-summary">' + icon('info', 'icon--sm') +
+          '<span>当前范围共 <b>' + ids.length + '</b> 个错题待巩固 · 每次最多练 15 个，答对即移出；按间隔复习并答对多次，才会变为“已掌握”。</span>' +
+        '</div>' +
+        '<div class="mistake-list">' + rows + '</div>';
+    }
+    return (
+      '<div class="page">' +
+        '<div class="page-head"><div><p class="eyebrow">REVIEW DESK</p><h1 class="page-title">错题本</h1>' +
+          '<p class="page-sub">答错的词会来这里报到。把每一个词练到再也不怕，它就是你的了。</p></div>' +
+          (ids.length > 0
+            ? '<div class="page-actions">' +
+                '<button type="button" class="btn btn--soft" data-action="play-all-wrongs">' + icon('target') + '练全部错题</button>' +
+                '<button type="button" class="btn btn--danger" data-action="request-clear-wrongs">' + icon('trash') + '清空错题本</button>' +
+              '</div>'
+            : '') +
+        '</div>' +
+        (ids.length > MAX_WRONGS ? '<div class="mistake-summary"><span>单次「练全部」最多练 ' + MAX_WRONGS + ' 个，系统已优先按最近答错的顺序挑好。</span></div>' : '') +
+        content +
+      '</div>'
+    );
+  }
+
+  /* ----------------------------- Stats ----------------------------- */
+
+  function heatLevel(count) {
+    if (!count) return 0;
+    if (count <= 9) return 1;
+    if (count <= 19) return 2;
+    if (count <= 39) return 3;
+    return 4;
+  }
+
+  function statsPageHtml() {
+    const counts = countsForActive();
+    const level = currentLevel();
+    const xp = xpInfo();
+    const streak = streakInfo();
+    const dailyNew = state.settings.dailyNew;
+    let totalAnswered = 0;
+    let totalCorrect = 0;
+    Object.keys(state.daily).forEach((day) => {
+      const d = state.daily[day];
+      if (!d) return;
+      totalAnswered += d.answered || 0;
+      totalCorrect += d.correct || 0;
+    });
+    const rate = totalAnswered > 0 ? Math.round((totalCorrect / totalAnswered) * 100) : 0;
+    const denom = Math.max(1, counts.total);
+    const pctMastered = (counts.mastered / denom) * 100;
+    const pctLearning = (counts.learning / denom) * 100;
+    const pctNew = Math.max(0, 100 - pctMastered - pctLearning);
+
+    const today = todayStr();
+    const todayDate = dateFromDay(today);
+    const dow = (todayDate.getDay() + 6) % 7;
+    const weekEnd = shiftDay(today, 6 - dow);
+    const heatStart = shiftDay(weekEnd, -83);
+    let cells = '';
+    for (let i = 0; i < 84; i++) {
+      const day = shiftDay(heatStart, i);
+      if (day > today) {
+        cells += '<span class="heat-cell is-future" aria-hidden="true"></span>';
+        continue;
+      }
+      const rec = state.daily[day];
+      const cnt = rec ? rec.answered || 0 : 0;
+      cells += '<span class="heat-cell' + (day === today ? ' is-today' : '') + '" data-level="' + heatLevel(cnt) + '" title="' + formatDayDot(day) + ' · ' + cnt + ' 题" aria-label="' + formatDayShort(day) + '，' + cnt + ' 题"></span>';
+    }
+
+    const perfRows = ALL_MODES.map((m) => {
+      const s = state.modeStats[m];
+      if (!s || !s.answered) return '';
+      const pct = Math.round((s.correct / s.answered) * 100);
+      return (
+        '<div class="mode-perf-row">' +
+          '<span class="mode-perf-name">' + MODE_META[m].label + '</span>' +
+          '<div class="mode-perf-track"><div class="mode-perf-fill" style="width:' + Math.max(2, pct) + '%"></div></div>' +
+          '<span class="mode-perf-value">' + pct + '%</span>' +
+        '</div>'
+      );
+    }).filter(Boolean).join('');
+
+    const heatCard =
+      '<section class="stats-card" aria-labelledby="heatTitle">' +
+        '<div class="card-head"><h2 id="heatTitle">' + icon('flame') + ' 学习热力</h2><span class="sub">最近 12 周</span></div>' +
+        '<div class="heat-wrap">' +
+          '<div class="heat-labels" aria-hidden="true"><span>一</span><span>三</span><span>五</span><span>日</span></div>' +
+          '<div class="heat-grid" role="img" aria-label="最近 12 周每天答题数量的热力格">' + cells + '</div>' +
+        '</div>' +
+        '<div class="heat-foot"><span>' + formatDayDot(heatStart) + ' 至 ' + formatDayDot(today) + ' · ' + streak.activeDays.length + ' 天有学习记录</span>' +
+          '<span class="heat-legend">少<i data-level="0"></i><i data-level="1"></i><i data-level="2"></i><i data-level="3"></i><i data-level="4"></i>多</span>' +
+        '</div>' +
+        '<div class="streak-summary">' +
+          '<div class="streak-kpi"><span>当前连续</span><strong>' + streak.current + '<small>天</small></strong></div>' +
+          '<div class="streak-kpi"><span>最长连续</span><strong>' + streak.longest + '<small>天</small></strong></div>' +
+          '<div class="streak-kpi"><span>累计学习</span><strong>' + streak.totalDays + '<small>天</small></strong></div>' +
+        '</div>' +
+      '</section>';
+
+    const perfCard =
+      '<section class="stats-card" aria-labelledby="perfTitle">' +
+        '<div class="card-head"><h2 id="perfTitle">' + icon('target') + ' 各玩法正确率</h2><span class="sub">累计作答</span></div>' +
+        (perfRows
+          ? '<div class="mode-perf-list">' + perfRows + '</div>'
+          : '<div class="empty">' + icon('chart') + '<h3>还没有作答记录</h3><p>去练习场玩一组，这里就会显示你在各玩法上的正确率。</p><button type="button" class="btn btn--soft btn--sm" data-action="navigate" data-route="practice">去练习场</button></div>') +
+        '<p class="mode-perf-note">正确率 = 答对次数 ÷ 作答次数（含重做）。限时挑战只统计成功作答，时间到未答的题目不计入。</p>' +
+      '</section>';
+
+    return (
+      '<div class="page">' +
+        '<div class="page-head"><div><p class="eyebrow">YOUR PROGRESS</p><h1 class="page-title">学习数据</h1>' +
+          '<p class="page-sub">每一次认词、拼写和复习都记在这里。数据只存在这台设备上，换设备前记得先导出备份。</p></div></div>' +
+        '<div class="stats-top">' +
+          '<section class="overview-card" aria-labelledby="overviewTitle">' +
+            '<div class="overview-head"><h2 id="overviewTitle">' + icon('book') + ' ' + LEVELS[level].full + '词库</h2>' +
+              '<span class="pill pill--cet' + (level === 'cet6' ? '6' : '4') + '">' + (level === 'all' ? '共 ' + formatNumber(counts.total) + ' 词' : formatNumber(counts.total) + ' 词') + '</span>' +
+            '</div>' +
+            '<div class="overview-rate"><strong>' + rate + '%</strong><span>累计答题正确率 · 共作答 ' + formatNumber(totalAnswered) + ' 次</span></div>' +
+            '<div class="stack-bar" role="img" aria-label="已掌握 ' + counts.mastered + '，学习中 ' + counts.learning + '，新词 ' + counts.new + '">' +
+              '<span class="stack-mastered" style="width:' + pctMastered.toFixed(2) + '%"></span>' +
+              '<span class="stack-learning" style="width:' + pctLearning.toFixed(2) + '%"></span>' +
+              '<span class="stack-new" style="width:' + pctNew.toFixed(2) + '%"></span>' +
+            '</div>' +
+            '<div class="overview-legend">' +
+              '<span><i style="background:#146650"></i>已掌握 <b>' + formatNumber(counts.mastered) + '</b></span>' +
+              '<span><i style="background:#ff8a5b"></i>学习中 <b>' + formatNumber(counts.learning) + '</b></span>' +
+              '<span><i style="background:#e4ded1"></i>新词 <b>' + formatNumber(counts.new) + '</b></span>' +
+              '<span><i style="background:#d8f36c"></i>已收藏 <b>' + formatNumber(counts.favorite) + '</b></span>' +
+            '</div>' +
+          '</section>' +
+          '<aside class="xp-card" aria-label="经验等级">' +
+            '<div class="xp-label">' + icon('sparkles', 'icon--sm') + ' 经验等级</div>' +
+            '<div class="xp-total">Lv.' + xp.level + ' <small>' + xp.name + '</small></div>' +
+            '<div class="xp-level">累计 ' + state.xp + ' XP · 新词 10 XP / 到期复习 12 XP / 答对 8 XP / 答错 3 XP</div>' +
+            '<div class="xp-bar"><div class="xp-bar-track"><div class="xp-bar-fill" style="width:' + xp.percent + '%"></div></div>' +
+              '<div class="xp-bar-note"><span>本级 ' + xp.inLevel + ' / ' + XP_PER_LEVEL + ' XP</span><span>距下一级还差 ' + xp.need + ' XP</span></div>' +
+            '</div>' +
+          '</aside>' +
+        '</div>' +
+        '<div class="metric-grid">' +
+          '<div class="metric-card"><div class="metric-label">' + icon('check') + '累计答题</div><div class="metric-value">' + formatNumber(totalAnswered) + '<small>次</small></div><div class="metric-note">答对 ' + formatNumber(totalCorrect) + ' 次</div></div>' +
+          '<div class="metric-card"><div class="metric-label">' + icon('flame') + '当前连续</div><div class="metric-value">' + streak.current + '<small>天</small></div><div class="metric-note">最长连续 ' + streak.longest + ' 天</div></div>' +
+          '<div class="metric-card"><div class="metric-label">' + icon('sparkles') + '今日新词</div><div class="metric-value">' + newDoneToday() + '<small>/ ' + dailyNew + '</small></div><div class="metric-note">' + (newDoneToday() >= dailyNew ? '今日新词目标已完成' : '今天还可以学 ' + Math.max(0, dailyNew - newDoneToday()) + ' 个') + '</div></div>' +
+          '<div class="metric-card"><div class="metric-label">' + icon('star') + '当前收藏</div><div class="metric-value">' + formatNumber(counts.favorite) + '<small>词</small></div><div class="metric-note">错题本待清 ' + formatNumber(counts.wrong) + ' 词</div></div>' +
+        '</div>' +
+        '<div class="stats-columns">' + heatCard + perfCard + '</div>' +
+        '<section class="data-card" aria-label="数据备份">' +
+          '<div class="data-copy"><h2>数据备份</h2><p>学习进度保存在浏览器的 localStorage 里，不联网、不上传。换浏览器、换设备或清理缓存前，先导出一份备份文件。</p></div>' +
+          '<div class="data-actions">' +
+            '<button type="button" class="btn btn--soft" data-action="export-data">' + icon('download') + '导出备份</button>' +
+            '<button type="button" class="btn btn--soft" data-action="import-data">' + icon('upload') + '导入备份</button>' +
+            '<button type="button" class="btn btn--danger" data-action="request-reset">' + icon('trash') + '重置全部进度</button>' +
+          '</div>' +
+        '</section>' +
+        '<details class="license-note"><summary>词库来源与许可</summary>' +
+          '<p>词表整理自 <b>CETVocabulary</b> 数据集：以《全国大学英语四、六级考试大纲（2016 年修订版）》基础词表为底本（5,278 词，其中六级 1,253 词），配套例句取自历年真题与公开语料。数据集以 <b>CC BY-NC-SA 4.0</b> 许可发布，仅供非商业学习使用；完整许可见随站的 <code>data/LICENSE-CETVocabulary.txt</code>。</p>' +
+          '<p>例句与翻译为第三方语料摘录，原权利归各自权利人所有；音标整理自有道词书及公开词典数据。若你是权利人并希望调整某条内容，请通过部署者提供的联系方式告知。</p>' +
+        '</details>' +
+      '</div>'
+    );
+  }
+
+  /* ----------------------------- Modals ----------------------------- */
+
+  function paintModal(innerHtml, focusSelector) {
+    const root = $('#modalRoot');
+    if (!root) return;
+    root.innerHTML = innerHtml;
+    document.body.classList.add('modal-open');
+    const sheet = root.querySelector('.modal-sheet');
+    const target = (focusSelector && sheet && sheet.querySelector(focusSelector)) || sheet;
+    if (target) window.requestAnimationFrame(() => target.focus({ preventScroll: true }));
+  }
+
+  function closeModal() {
+    if (!ui.modal) return;
+    const focusBack = ui.lastFocus;
+    ui.modal = null;
+    ui.lastFocus = null;
+    const root = $('#modalRoot');
+    if (root) root.innerHTML = '';
+    document.body.classList.remove('modal-open');
+    if (focusBack && focusBack.isConnected) {
+      try { focusBack.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+    }
+  }
+
+  function entryStatusSentence(w, e) {
+    const parts = ['状态：' + statusLabel(statusFromEntry(e)), '答对 ' + e.correct + ' 次', '答错 ' + e.wrong + ' 次'];
+    if (e.due) parts.push('下次复习 ' + formatDue(e.due));
+    return parts.join(' · ');
+  }
+
+  function wordModalHtml(w) {
+    const e = ensureEntry(w.id);
+    const st = statusFromEntry(e);
+    let tags = '<span class="pill pill--cet' + w.l + '">' + levelLabel(w) + '</span>' +
+      '<span class="pill pill--' + st + '">' + statusLabel(st) + '</span>';
+    if (e.favorite) tags += '<span class="pill pill--favorite">' + icon('star', 'icon--sm') + ' 已收藏</span>';
+    if (e.inWrong) tags += '<span class="pill pill--wrong">错题</span>';
+    return (
+      '<div class="modal-backdrop">' +
+        '<div class="modal-sheet word-sheet" role="dialog" aria-modal="true" aria-labelledby="wordSheetTitle" tabindex="-1">' +
+          '<div class="sheet-top"><span class="eyebrow">WORD CARD · 单词详情</span>' +
+            '<button type="button" class="sheet-close" data-action="close-modal" aria-label="关闭单词详情">' + icon('x') + '</button>' +
+          '</div>' +
+          '<div class="word-sheet-hero">' +
+            '<div><div class="word-sheet-tags">' + tags + '</div>' +
+              '<h2 class="word-sheet-word" id="wordSheetTitle">' + escapeHtml(w.w) + '</h2>' +
+              '<div class="word-sheet-ipa">' + escapeHtml(w.p) + ' <span>· 英式音标</span></div>' +
+            '</div>' +
+            '<button type="button" class="word-sheet-sound" data-action="speak" data-id="' + w.id + '" aria-label="朗读单词 ' + escapeAttr(w.w) + '" title="朗读单词">' + icon('volume') + '</button>' +
+          '</div>' +
+          '<div class="word-sheet-def"><div class="sheet-label">释义</div><p>' + escapeHtml(w.d) + '</p></div>' +
+          '<div class="sheet-example">' +
+            '<div class="sheet-label">例句</div>' +
+            '<p class="en">' + escapeHtml(w.e) + '</p>' +
+            '<p class="zh">' + escapeHtml(w.t) + '</p>' +
+            '<span class="src">来源：' + escapeHtml(w.src || '公开语料') + '</span>' +
+          '</div>' +
+          '<div class="word-sheet-foot">' +
+            '<span class="word-sheet-status">' + escapeHtml(entryStatusSentence(w, e)) + '</span>' +
+            '<div class="sheet-actions">' +
+              '<button type="button" class="btn btn--soft js-word-fav" data-action="toggle-favorite" data-id="' + w.id + '">' + icon(e.favorite ? 'star' : 'star', 'icon--sm') + (e.favorite ? '取消收藏' : '收藏') + '</button>' +
+              '<button type="button" class="btn btn--dark" data-action="practice-word" data-id="' + w.id + '">' + icon('play', 'icon--sm') + '练这个词</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function openWordModal(id) {
+    const w = wordById(id);
+    if (!w) return;
+    if (!ui.modal) ui.lastFocus = document.activeElement;
+    ui.modal = { type: 'word', id: w.id };
+    paintModal(wordModalHtml(w));
+  }
+
+  function refreshWordModal(id) {
+    const w = wordById(id);
+    if (!w || !ui.modal || ui.modal.type !== 'word') return;
+    paintModal(wordModalHtml(w), '.js-word-fav');
+  }
+
+  function confirmSheetHtml(opts) {
+    return (
+      '<div class="modal-backdrop">' +
+        '<div class="modal-sheet confirm-sheet" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmDesc" tabindex="-1">' +
+          '<div class="confirm-icon' + (opts.danger ? ' is-danger' : '') + '">' + icon(opts.icon || 'info') + '</div>' +
+          '<h2 id="confirmTitle">' + escapeHtml(opts.title) + '</h2>' +
+          '<p id="confirmDesc">' + escapeHtml(opts.text) + '</p>' +
+          '<div class="confirm-actions">' +
+            '<button type="button" class="btn btn--ghost" data-action="close-modal">' + escapeHtml(opts.cancelLabel || '先不') + '</button>' +
+            '<button type="button" class="btn ' + (opts.danger ? 'btn--danger' : 'btn--primary') + '" data-action="confirm-ok">' + escapeHtml(opts.confirmLabel || '确定') + '</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function openConfirmModal(opts) {
+    if (!ui.modal) ui.lastFocus = document.activeElement;
+    ui.modal = { type: 'confirm', payload: opts };
+    paintModal(confirmSheetHtml(opts), '[data-action="close-modal"]');
+  }
+
+  function settingsModalHtml() {
+    const s = state.settings;
+    const active = ui.modal && ui.modal.type === 'settings' ? ui.modal.focus : null;
+    const publicHost = isStaticWebHost();
+    return (
+      '<div class="modal-backdrop">' +
+        '<div class="modal-sheet settings-sheet" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" tabindex="-1">' +
+          '<div class="sheet-top">' +
+            '<div><p class="eyebrow">SETTINGS</p><h2 class="settings-title" id="settingsTitle">设置</h2></div>' +
+            '<button type="button" class="sheet-close" data-action="close-modal" aria-label="关闭设置">' + icon('x') + '</button>' +
+          '</div>' +
+          '<div class="settings-group">' +
+            '<div class="setting-row">' +
+              '<div class="setting-label"><strong>学习范围</strong><span>首页、词库、错题本与练习场都以这个范围为准。</span></div>' +
+              '<div class="segmented" role="group" aria-label="学习范围">' +
+                Object.keys(LEVELS).map((key) => (
+                  '<button type="button" class="seg-btn' + (s.level === key ? ' is-active' : '') + '" data-action="set-level-seg" data-level="' + key + '" aria-pressed="' + (s.level === key ? 'true' : 'false') + '">' + LEVELS[key].label + '</button>'
+                )).join('') +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="settings-group">' +
+            '<div class="setting-row">' +
+              '<div class="setting-label"><strong>每日新词</strong><span>每天最多学习多少个新词。复习不受这个数量限制。</span></div>' +
+              '<div class="segmented" role="group" aria-label="每日新词数量">' +
+                NEW_PER_DAY.map((n) => (
+                  '<button type="button" class="seg-btn' + (s.dailyNew === n ? ' is-active' : '') + '" data-action="set-daily" data-value="' + n + '" aria-pressed="' + (s.dailyNew === n ? 'true' : 'false') + '">' + n + ' 个</button>'
+                )).join('') +
+              '</div>' +
+            '</div>' +
+            '<div class="setting-row" style="margin-top:16px">' +
+              '<div class="setting-label"><strong>音效与自动朗读</strong><span>答对答错时播放轻提示音，新词出现时自动朗读。</span></div>' +
+              '<button type="button" class="switch" role="switch" aria-checked="' + (s.sound ? 'true' : 'false') + '" aria-label="音效与自动朗读" data-action="toggle-setting" data-key="sound"></button>' +
+            '</div>' +
+            '<div class="setting-row" style="margin-top:16px">' +
+              '<div class="setting-label"><strong>朗读口音</strong><span>优先选择对应口音的英语语音；没有时自动回退到可用语音。</span></div>' +
+              '<div class="segmented" role="group" aria-label="朗读口音">' +
+                '<button type="button" class="seg-btn' + (s.accent === 'uk' ? ' is-active' : '') + '" data-action="set-accent" data-accent="uk" aria-pressed="' + (s.accent === 'uk' ? 'true' : 'false') + '">英式</button>' +
+                '<button type="button" class="seg-btn' + (s.accent === 'us' ? ' is-active' : '') + '" data-action="set-accent" data-accent="us" aria-pressed="' + (s.accent === 'us' ? 'true' : 'false') + '">美式</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="settings-group">' +
+            '<div class="setting-row"><div class="setting-label"><strong>' + (publicHost ? '在线访问' : '局域网访问') + '</strong><span>' + (publicHost
+              ? '网站已部署到公网，把下面的网址发给手机或朋友，在任何能上网的浏览器里都能打开。每个人的学习进度只保存在自己的浏览器中。'
+              : '在电脑上运行 <code>node server.mjs</code> 后，手机连同一个 Wi-Fi 就能打开下面的地址一起练；用浏览器打开文件时此地址不可用。') + '</span></div></div>' +
+            '<div class="lan-row"><code class="lan-code" id="lanUrl">' + escapeHtml(publicHost ? onlineAddress() : 'http://localhost:5173') + '</code><button type="button" class="btn btn--soft" data-action="copy-lan">' + icon('copy', 'icon--sm') + (publicHost ? '复制网址' : '复制') + '</button></div>' +
+            '<div class="lan-status" id="lanStatus"><i></i><span>' + (publicHost ? '公网静态站点在线 · 可在手机或其他电脑打开' : '本机服务：检测中…') + '</span></div>' +
+          '</div>' +
+          '<div class="settings-group">' +
+            '<div class="settings-about"><span>词阶 CET4·6 <b>v1.0</b></span><span>共 <b>' + formatNumber(WORDS.length) + '</b> 词</span><span>数据源 <b>CETVocabulary</b></span><span>许可 <b>CC BY-NC-SA 4.0</b></span></div>' +
+          '</div>' +
+          (active ? '' : '') +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function openSettingsModal() {
+    if (!ui.modal) ui.lastFocus = document.activeElement;
+    ui.modal = { type: 'settings', focus: null };
+    paintModal(settingsModalHtml(), '.sheet-close');
+    refreshLanStatus();
+  }
+
+  function repaintSettings(focusSelector) {
+    if (ui.modal && ui.modal.type === 'settings') paintModal(settingsModalHtml(), focusSelector);
+  }
+
+  function isStaticWebHost() {
+    if (location.protocol === 'file:') return false;
+    const host = location.hostname.toLowerCase();
+    if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]') return false;
+    if (host.endsWith('.local')) return false;
+    if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)) return false;
+    return location.protocol === 'https:' || location.protocol === 'http:';
+  }
+
+  function onlineAddress() {
+    if (location.protocol === 'file:') return '';
+    return new URL('.', location.href).href;
+  }
+
+  async function refreshLanStatus() {
+    const el = $('#lanStatus');
+    if (!el) return;
+    const text = el.querySelector('span');
+    if (isStaticWebHost()) {
+      const lanUrl = $('#lanUrl');
+      if (lanUrl) lanUrl.textContent = onlineAddress();
+      el.classList.add('is-online');
+      text.textContent = '公网静态站点在线 · 学习进度保存在当前浏览器';
+      return;
+    }
+    try {
+      const ctrl = new AbortController();
+      const timer = window.setTimeout(() => ctrl.abort(), 1800);
+      const res = await fetch('/api/status', { cache: 'no-store', signal: ctrl.signal });
+      window.clearTimeout(timer);
+      if (!res.ok) throw new Error('offline');
+      const info = await res.json();
+      if (!el.isConnected) return;
+      const urls = (info && info.lan) || [];
+      if (urls.length) {
+        const lanUrl = $('#lanUrl');
+        if (lanUrl) lanUrl.textContent = urls[0];
+        el.classList.add('is-online');
+        text.textContent = '本地服务在线 · 局域网地址 ' + urls.join(' / ');
+      } else {
+        el.classList.add('is-online');
+        text.textContent = '本地服务在线，但暂未检测到局域网地址。';
+      }
+    } catch (err) {
+      if (!el.isConnected) return;
+      el.classList.remove('is-online');
+      text.textContent = '当前为离线文件模式或局域网不可用，仅本机浏览器可访问。';
+    }
+  }
+
+  async function copyLanUrl() {
+    const code = $('#lanUrl');
+    const value = code ? code.textContent : '';
+    if (!value) return;
+    let ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(value);
+        ok = true;
+      }
+    } catch (err) { ok = false; }
+    if (!ok) {
+      const ta = document.createElement('textarea');
+      ta.value = value;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { ok = document.execCommand('copy'); } catch (err2) { ok = false; }
+      document.body.removeChild(ta);
+    }
+    showToast(ok ? '地址已复制' : '复制失败，请手动选中地址复制', ok ? 'check' : 'info');
+  }
+
+  /* ----------------------------- Speech & sound ----------------------------- */
+
+  let lastAutoSpoken = '';
+
+  function speak(text) {
+    const value = String(text || '').trim();
+    if (!value) return;
+    if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+      showToast('当前浏览器不支持语音朗读，建议使用 Chrome 或 Edge', 'info');
+      return;
+    }
+    try {
+      window.speechSynthesis.cancel();
+      const speech = new SpeechSynthesisUtterance(value);
+      const accent = state.settings.accent === 'us' ? 'en-US' : 'en-GB';
+      speech.lang = accent;
+      speech.rate = 0.9;
+      speech.pitch = 1;
+      const voices = window.speechSynthesis.getVoices() || [];
+      const exact = voices.find((voice) => String(voice.lang || '').replace('_', '-').toLowerCase() === accent.toLowerCase());
+      const fallback = voices.find((voice) => /^en[-_]/i.test(String(voice.lang || '')) && (state.settings.accent === 'us' ? /US/i.test(voice.lang) : /GB|UK/i.test(voice.lang))) ||
+        voices.find((voice) => /^en[-_]/i.test(String(voice.lang || '')));
+      if (exact || fallback) speech.voice = exact || fallback;
+      speechToken++;
+      window.speechSynthesis.speak(speech);
+    } catch (err) {
+      showToast('朗读失败，请检查浏览器的语音权限', 'info');
+    }
+  }
+
+  function cancelSpeech() {
+    try {
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    } catch (err) { /* ignore */ }
+    speechToken++;
+  }
+
+  function playTone(correct) {
+    if (!state.settings.sound) return;
+    try {
+      const AudioApi = window.AudioContext || window.webkitAudioContext;
+      if (!AudioApi) return;
+      if (!audioCtx) audioCtx = new AudioApi();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(correct ? 660 : 210, now);
+      if (correct) osc.frequency.setValueAtTime(880, now + 0.08);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.07, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.22);
+    } catch (err) { /* ignore audio errors */ }
+  }
+
+  function autoSpeakCurrent(session) {
+    if (!session || session !== activeSession || session.status !== 'active' || !state.settings.sound) return;
+    const q = session.current;
+    if (!q || q.answered) return;
+    if (q.type !== 'listen' && q.type !== 'spell' && session.mode !== 'new') return;
+    const key = session.id + ':' + session.index + ':' + q.word.id;
+    if (lastAutoSpoken === key) return;
+    lastAutoSpoken = key;
+    speak(q.word.w);
+  }
+
+  /* ----------------------------- Session helpers ----------------------------- */
+
+  const QUESTION_LABELS = {
+    'choice-en': '看英选义',
+    'choice-cn': '看汉选英',
+    'spell': '拼写闯关',
+    'listen': '听音选义',
+    'cloze': '语境填空'
+  };
+
+  function findClozeMatch(sentence, word) {
+    const raw = String(sentence || '');
+    const target = String(word || '').trim();
+    if (!raw || !target) return null;
+    let re;
+    try {
+      const pattern = escapeRegExp(target).replace(/\s+/g, '\\s+');
+      re = new RegExp('(^|[^A-Za-z])(' + pattern + ')(?=$|[^A-Za-z])', 'i');
+    } catch (err) {
+      return null;
+    }
+    const match = re.exec(raw);
+    if (!match) return null;
+    const start = match.index + match[1].length;
+    return { start: start, end: start + match[2].length, text: match[2] };
+  }
+
+  function distractorWords(word, count) {
+    const seenDef = new Set([String(word.d)]);
+    const seenWord = new Set([normalizeSpelling(word.w)]);
+    const picked = [];
+    const pool = activeWords().filter((item) => item.id !== word.id && item.d !== word.d && normalizeSpelling(item.w) !== normalizeSpelling(word.w));
+    function takeFrom(list) {
+      for (const item of shuffle(list)) {
+        if (picked.length >= count) break;
+        const nw = normalizeSpelling(item.w);
+        if (seenDef.has(String(item.d)) || seenWord.has(nw)) continue;
+        seenDef.add(String(item.d));
+        seenWord.add(nw);
+        picked.push(item);
+      }
+    }
+    takeFrom(pool.filter((item) => item.l === word.l));
+    if (picked.length < count) takeFrom(pool);
+    if (picked.length < count) {
+      takeFrom(WORDS.filter((item) => item.id !== word.id && item.d !== word.d && normalizeSpelling(item.w) !== normalizeSpelling(word.w)));
+    }
+    return picked;
+  }
+
+  function makeQuestion(word, type, session) {
+    const question = {
+      type: type,
+      word: word,
+      options: [],
+      answerIndex: -1,
+      answered: false,
+      correct: null,
+      selectedIndex: null,
+      userAnswerLabel: '',
+      xpGained: 0,
+      multiplier: 1
+    };
+    if (type !== 'spell') {
+      question.options = shuffle([word].concat(distractorWords(word, 3)));
+      question.answerIndex = question.options.findIndex((item) => item.id === word.id);
+    }
+    question.labelFor = function (option) {
+      return (type === 'choice-cn' || type === 'cloze') ? option.w : option.d;
+    };
+    return question;
+  }
+
+  function chooseQuestionType(session, word) {
+    if (session.mode === 'timed') return Math.random() < 0.55 ? 'choice-en' : 'choice-cn';
+    if (session.mode === 'survival') {
+      const types = ['choice-en', 'choice-cn', 'listen'];
+      if (findClozeMatch(word.e, word.w)) types.push('cloze');
+      return pickRandom(types);
+    }
+    if (session.mode === 'review') return Math.random() < 0.6 ? 'choice-en' : 'choice-cn';
+    if (session.mode === 'new' || session.mode === 'wrongs') return 'choice-en';
+    return session.mode;
+  }
+
+  function timedQueue(session) {
+    const active = activeWords();
+    const recent = session.recent || new Set();
+    let pool = active.filter((item) => !recent.has(item.id));
+    if (pool.length < 40) pool = active;
+    return sample(pool, Math.min(120, pool.length));
+  }
+
+  function trackRecent(session, word) {
+    if (!session.recent) session.recent = new Set();
+    session.recent.add(word.id);
+    while (session.recent.size > 28) {
+      session.recent.delete(session.recent.values().next().value);
+    }
+  }
+
+  function stopSessionTimer() {
+    if (activeTimer) {
+      window.clearInterval(activeTimer);
+      activeTimer = null;
+    }
+    if (activeSession) {
+      if (activeSession.transitionTimer) {
+        window.clearTimeout(activeSession.transitionTimer);
+        activeSession.transitionTimer = null;
+      }
+      activeSession.timerId = null;
+      activeSession.timerStarted = false;
+    }
+  }
+
+  function updateTimerUi(session) {
+    const left = Math.max(0, Math.ceil(session.timeLeft));
+    const timeEl = $('#sessionTimer');
+    if (timeEl) timeEl.textContent = left + 's';
+    const bar = $('#sessionTimerBar');
+    if (bar) bar.style.width = Math.max(0, Math.min(100, (left / TIMED_SECONDS) * 100)) + '%';
+    const low = left <= 10;
+    const chip = $('#sessionTimerChip');
+    if (chip) chip.classList.toggle('is-low', low);
+    const progress = $('#sessionProgress');
+    if (progress) progress.classList.toggle('is-low', low);
+  }
+
+  function startSessionTimer(session) {
+    if (!session || session.mode !== 'timed' || session.status !== 'active' || session.timerStarted) return;
+    session.timerStarted = true;
+    const tick = function () {
+      if (activeSession !== session || session.status !== 'active') {
+        stopSessionTimer();
+        return;
+      }
+      const leftMs = session.startedAt + TIMED_SECONDS * 1000 - Date.now();
+      session.timeLeft = Math.max(0, Math.ceil(leftMs / 1000));
+      updateTimerUi(session);
+      if (leftMs <= 0) finishSession('time');
+    };
+    activeTimer = window.setInterval(tick, 200);
+    session.timerId = activeTimer;
+    tick();
+  }
+
+  function formatDuration(ms) {
+    const total = Math.max(1, Math.round(ms / 1000));
+    if (total < 60) return total + ' 秒';
+    const m = Math.floor(total / 60);
+    const sec = total % 60;
+    return m + ' 分 ' + (sec ? sec + ' 秒' : '');
+  }
+
+  function isLastQuestion(session) {
+    if (session.mode === 'timed') return false;
+    if (session.mode === 'survival') return session.lives <= 0 || session.index + 1 >= session.total;
+    return session.index + 1 >= session.total;
+  }
+
+  function answerCurrentQuestion(correct, userLabel, selectedIndex) {
+    const session = activeSession;
+    if (!session || session.status !== 'active') return;
+    const q = session.current;
+    if (!q || q.answered) return;
+    const multiplier = session.mode === 'survival' ? 1 + Math.min(2, Math.floor(session.streak / 3)) : 1;
+    q.answered = true;
+    q.correct = !!correct;
+    q.selectedIndex = typeof selectedIndex === 'number' ? selectedIndex : null;
+    q.userAnswerLabel = String(userLabel == null ? '' : userLabel);
+    q.multiplier = multiplier;
+
+    const outcome = applyAnswer(session, q, !!correct);
+    q.xpGained = outcome.xp;
+    session.answered++;
+    session.xp += outcome.xp;
+
+    if (correct) {
+      session.correct++;
+      session.streak++;
+      if (session.streak > session.maxStreak) session.maxStreak = session.streak;
+      session.score += session.mode === 'survival' ? 100 * multiplier : 1;
+    } else {
+      session.wrong++;
+      session.streak = 0;
+      if (session.mode === 'survival') session.lives = Math.max(0, session.lives - 1);
+      session.review.push({ word: q.word, userAnswer: q.userAnswerLabel || '未作答' });
+    }
+
+    if (session.mode === 'survival' && session.lives <= 0) session.pendingFinish = true;
+    playTone(correct);
+    renderSession();
+
+    if (session.mode === 'timed') {
+      if (session.transitionTimer) window.clearTimeout(session.transitionTimer);
+      session.transitionTimer = window.setTimeout(function () {
+        session.transitionTimer = null;
+        if (activeSession !== session || session.status !== 'active') return;
+        session.index++;
+        presentQuestion(session);
+      }, 420);
+    }
+  }
+
+  function applyAnswer(session, question, correct) {
+    const word = question.word;
+    const entry = ensureEntry(word.id);
+    const today = todayStr();
+    const wasNew = !entry.seenDay;
+    const wasDue = !wasNew && !!entry.due && entry.due <= today;
+    let xp = 0;
+
+    if (wasNew) {
+      xp += 10;
+      entry.seenDay = today;
+      entry.interval = 1;
+      entry.due = shiftDay(today, 1);
+    }
+    if (wasDue) xp += 12;
+    xp += correct ? 8 : 3;
+
+    if (correct) {
+      entry.correct++;
+      entry.streak++;
+      entry.inWrong = false;
+      if (wasDue) {
+        const currentIndex = Math.max(0, REVIEW_INTERVALS.indexOf(entry.interval));
+        entry.interval = Math.min(currentIndex + 1, REVIEW_INTERVALS.length - 1);
+        entry.due = shiftDay(today, REVIEW_INTERVALS[entry.interval]);
+      }
+      entry.lastResult = 'correct';
+    } else {
+      entry.wrong++;
+      entry.streak = 0;
+      entry.interval = 0;
+      entry.due = today;
+      entry.inWrong = true;
+      entry.lastResult = 'wrong';
+    }
+    entry.lastDay = today;
+    entry.lastAnswer = Date.now();
+
+    const day = ensureDaily(today);
+    day.answered++;
+    if (correct) day.correct++;
+    if (wasNew) day.newWords++;
+    day.xp += xp;
+
+    const modeStat = ensureModeStat(session.mode);
+    modeStat.answered++;
+    if (correct) modeStat.correct++;
+    modeStat.xp += xp;
+
+    state.xp += xp;
+    saveState();
+    return { xp: xp, wasNew: wasNew, wasDue: wasDue };
+  }
+
+  function leaveSession() {
+    stopSessionTimer();
+    cancelSpeech();
+    activeSession = null;
+    if (parseRoute() === 'session') {
+      location.hash = '#/practice';
+    } else {
+      renderApp();
+    }
+  }
+
+  function finishSession(reason) {
+    const session = activeSession;
+    if (!session || session.status !== 'active') return;
+    stopSessionTimer();
+    cancelSpeech();
+    session.status = 'done';
+    session.endReason = reason || 'complete';
+    session.finishedAt = Date.now();
+    session.isRecord = false;
+
+    if (session.mode === 'timed') {
+      if (session.correct > state.best.timed) {
+        state.best.timed = session.correct;
+        session.isRecord = true;
+      }
+    } else if (session.mode === 'survival') {
+      if (session.score > state.best.survival) {
+        state.best.survival = session.score;
+        session.isRecord = true;
+      }
+    }
+
+    if (session.answered > 0) {
+      ensureModeStat(session.mode).sessions++;
+      saveState();
+    }
+    renderChrome();
+    renderSession();
+    window.scrollTo(0, 0);
+  }
+
+  function nextQuestion() {
+    const session = activeSession;
+    if (!session || session.status !== 'active') return;
+    const q = session.current;
+    if (!q || !q.answered || session.mode === 'timed') return;
+    if (session.pendingFinish) {
+      finishSession('lives');
+      return;
+    }
+    session.index++;
+    if (session.index >= session.queue.length) {
+      finishSession('complete');
+      return;
+    }
+    presentQuestion(session);
+  }
+
+  function presentQuestion(session) {
+    if (!session || activeSession !== session || session.status !== 'active') return;
+    if (session.index >= session.queue.length) {
+      if (session.mode === 'timed') {
+        session.queue = timedQueue(session);
+        session.index = 0;
+      } else {
+        finishSession('complete');
+        return;
+      }
+    }
+    const word = session.queue[session.index];
+    if (!word) {
+      finishSession('complete');
+      return;
+    }
+    if (session.mode === 'timed') trackRecent(session, word);
+    const type = chooseQuestionType(session, word);
+    session.current = makeQuestion(word, type, session);
+    renderSession();
+    autoSpeakCurrent(session);
+  }
+
+  function selectOption(index) {
+    const session = activeSession;
+    if (!session || session.status !== 'active') return;
+    const q = session.current;
+    if (!q || q.answered || q.type === 'spell') return;
+    if (!Number.isInteger(index) || index < 0 || index >= q.options.length) return;
+    const selected = q.options[index];
+    answerCurrentQuestion(index === q.answerIndex, q.labelFor(selected), index);
+  }
+
+  function submitSpell() {
+    const session = activeSession;
+    if (!session || session.status !== 'active') return;
+    const q = session.current;
+    if (!q || q.answered || q.type !== 'spell') return;
+    const input = $('#spellInput');
+    const value = input ? input.value : '';
+    if (!normalizeSpelling(value)) {
+      showToast('先输入拼写再提交', 'info');
+      if (input) input.focus();
+      return;
+    }
+    const correct = normalizeSpelling(value) === normalizeSpelling(q.word.w);
+    answerCurrentQuestion(correct, value.trim(), null);
+  }
+
+  function startSession(mode, opts) {
+    if (!MODE_META[mode]) return;
+    if (activeSession && activeSession.status === 'active') {
+      showToast('还有一组练习正在进行，先完成或退出它吧', 'info');
+      return;
+    }
+    const options = opts || {};
+    const active = activeWords();
+    let words = [];
+    if (Array.isArray(options.ids) && options.ids.length) {
+      words = options.ids.map(wordById).filter(Boolean);
+    } else if (mode === 'new') {
+      const remaining = newRemainingToday();
+      if (remaining <= 0) {
+        showToast('今日新词目标已经达成，可以去复习或自由练习', 'check');
+        return;
+      }
+      const unseen = unseenIdsActive();
+      if (!unseen.length) {
+        showToast('当前范围内的单词都已经学过了', 'check');
+        return;
+      }
+      words = unseen.slice(0, Math.min(remaining, state.settings.dailyNew)).map((id) => wordById(id)).filter(Boolean);
+    } else if (mode === 'review') {
+      const due = shuffle(dueIdsActive());
+      if (!due.length) {
+        showToast('暂时没有到期的复习词，去学几个新词或自由练一组吧', 'info');
+        return;
+      }
+      words = due.slice(0, MAX_REVIEW).map((id) => wordById(id)).filter(Boolean);
+    } else if (mode === 'wrongs') {
+      const ids = wrongIdsActive();
+      if (!ids.length) {
+        showToast('错题本还是空的，先去练几组吧', 'info');
+        return;
+      }
+      words = ids.slice(0, MAX_WRONGS).map((id) => wordById(id)).filter(Boolean);
+    } else if (mode === 'cloze') {
+      const eligible = active.filter((item) => findClozeMatch(item.e, item.w));
+      if (!eligible.length) {
+        showToast('当前范围内暂时没有可用的例句填空题', 'info');
+        return;
+      }
+      words = sample(eligible, Math.min(10, eligible.length));
+    } else if (mode === 'spell') {
+      const eligible = active.filter((item) => /^[A-Za-z][A-Za-z'-]*$/.test(item.w));
+      words = sample(eligible.length ? eligible : active, Math.min(10, (eligible.length ? eligible : active).length));
+    } else if (mode === 'survival') {
+      words = sample(active, Math.min(SURVIVAL_QUESTIONS, active.length));
+    } else if (mode === 'timed') {
+      words = sample(active, Math.min(120, active.length));
+    } else {
+      words = sample(active, Math.min(10, active.length));
+    }
+
+    if (!words.length) {
+      showToast('当前范围内还没有可练习的单词，请先切换学习范围', 'info');
+      return;
+    }
+
+    closeModal();
+    stopSessionTimer();
+    cancelSpeech();
+    const session = {
+      id: Date.now(),
+      mode: mode,
+      queue: words,
+      index: 0,
+      current: null,
+      total: mode === 'timed' ? 0 : words.length,
+      correct: 0,
+      wrong: 0,
+      answered: 0,
+      xp: 0,
+      score: 0,
+      streak: 0,
+      maxStreak: 0,
+      lives: 3,
+      timeLeft: TIMED_SECONDS,
+      status: 'active',
+      startedAt: Date.now(),
+      finishedAt: 0,
+      endReason: '',
+      review: [],
+      reviewExpanded: false,
+      pendingFinish: false,
+      isRecord: false,
+      timerStarted: false,
+      timerId: null,
+      transitionTimer: null,
+      recent: new Set(),
+      sourceOpts: options.ids ? { ids: options.ids.slice() } : null
+    };
+    activeSession = session;
+    lastAutoSpoken = '';
+    if (parseRoute() === 'session') {
+      enterSessionView(session);
+    } else {
+      location.hash = '#/session';
+    }
+  }
+
+  function enterSessionView(session) {
+    if (!session || activeSession !== session) return;
+    ui.route = 'session';
+    window.scrollTo(0, 0);
+    renderChrome();
+    if (!session.current) {
+      presentQuestion(session);
+    } else {
+      renderSession();
+      autoSpeakCurrent(session);
+    }
+  }
+
+  /* ----------------------------- Session views ----------------------------- */
+
+  function quizTagsHtml(session, q) {
+    const tags = [];
+    if (q) tags.push('<span class="pill">' + (QUESTION_LABELS[q.type] || '练习') + '</span>');
+    tags.push('<span class="pill pill--cet' + (q && q.word.l === 6 ? '6' : '4') + '">' + (q ? levelLabel(q.word) : LEVELS[currentLevel()].label) + '</span>');
+    return tags.join('');
+  }
+
+  function quizPromptHtml(q, session) {
+    const word = q.word;
+    const speakButton = '<button type="button" class="quiz-speak" data-action="speak" data-id="' + word.id + '" aria-label="朗读 ' + escapeAttr(word.w) + '" title="朗读">' + icon('volume') + '</button>';
+
+    if (q.type === 'choice-en') {
+      return (
+        '<p class="quiz-eyebrow">看到单词，选出正确的中文释义</p>' +
+        '<div class="quiz-word">' + escapeHtml(word.w) + '</div>' +
+        '<div class="quiz-ipa-line"><span>' + escapeHtml(word.p) + '</span>' + speakButton + '</div>'
+      );
+    }
+    if (q.type === 'choice-cn') {
+      return (
+        '<p class="quiz-eyebrow">根据中文释义，选出正确的英文单词</p>' +
+        '<div class="quiz-word quiz-word--cn">' + escapeHtml(word.d) + '</div>' +
+        '<div class="quiz-def-sub"><span>从四个英文选项中找出它</span></div>'
+      );
+    }
+    if (q.type === 'spell') {
+      const typed = q.answered ? (q.userAnswerLabel || '') : '';
+      const inputClass = 'spell-input' + (q.answered ? (q.correct ? ' is-correct' : ' is-wrong') : '');
+      return (
+        '<p class="quiz-eyebrow">根据释义拼出单词，可以先听发音</p>' +
+        '<div class="quiz-def">' + escapeHtml(word.d) + '</div>' +
+        '<div class="quiz-ipa-line"><span>' + escapeHtml(word.p) + '</span>' + speakButton + '</div>' +
+        '<form class="spell-form" id="spellForm" autocomplete="off" novalidate>' +
+          '<input class="' + inputClass + '" id="spellInput" type="text" value="' + escapeAttr(typed) + '" placeholder="在这里输入单词…" aria-label="输入单词拼写" autocapitalize="none" autocorrect="off" spellcheck="false"' + (q.answered ? ' disabled' : '') + '>' +
+          '<div class="spell-actions"><button type="submit" class="spell-submit"' + (q.answered ? ' disabled' : '') + '>提交答案</button></div>' +
+          '<div class="spell-hint-row"><span class="spell-hint">' + icon('info', 'icon--sm') + ' 输入后按 Enter 提交 · 不区分大小写</span></div>' +
+        '</form>'
+      );
+    }
+    if (q.type === 'listen') {
+      const reveal = q.answered
+        ? '<div class="quiz-word quiz-word-reveal">' + escapeHtml(word.w) + '</div><div class="quiz-ipa-line"><span>' + escapeHtml(word.p) + '</span></div>'
+        : '';
+      return (
+        '<p class="quiz-eyebrow">听发音，选出正确的中文释义</p>' +
+        '<button type="button" class="listen-play" data-action="replay-audio" aria-label="播放单词 ' + escapeAttr(word.w) + ' 的发音" title="点击播放">' + icon('volume') + '</button>' +
+        '<p class="listen-hint">' + icon('info') + ' 可以重复播放，不限次数</p>' +
+        reveal
+      );
+    }
+    const raw = String(word.e || '');
+    const match = findClozeMatch(raw, word.w);
+    let sentenceHtml = escapeHtml(raw);
+    if (match) {
+      const gapClass = 'cloze-gap' + (q.answered ? ' is-filled' + (q.correct ? '' : ' is-wrong') : '');
+      const gapText = q.answered ? escapeHtml(word.w) : '____';
+      sentenceHtml = escapeHtml(raw.slice(0, match.start)) + '<span class="' + gapClass + '">' + gapText + '</span>' + escapeHtml(raw.slice(match.end));
+    }
+    return (
+      '<p class="quiz-eyebrow">选出最适合横线的单词</p>' +
+      '<p class="cloze-sentence">' + sentenceHtml + '</p>' +
+      (word.t ? '<p class="cloze-translation">译文：' + escapeHtml(word.t) + '</p>' : '')
+    );
+  }
+
+  function optionsHtml(q) {
+    if (q.type === 'spell') return '';
+    const useWordOptions = q.type === 'choice-cn' || q.type === 'cloze';
+    const buttons = q.options.map(function (option, index) {
+      const label = q.labelFor(option);
+      let cls = 'option-btn' + (useWordOptions ? ' option-btn--word' : '');
+      let mark = '';
+      if (q.answered) {
+        if (index === q.answerIndex) {
+          cls += ' is-correct';
+          mark = icon('check');
+        } else if (index === q.selectedIndex) {
+          cls += ' is-wrong';
+          mark = icon('x');
+        } else {
+          cls += ' is-dim';
+        }
+      }
+      return (
+        '<button type="button" class="' + cls + '" data-option="' + index + '"' + (q.answered ? ' disabled' : '') + ' aria-label="选项 ' + LETTERS[index] + '：' + escapeAttr(label) + '">' +
+          '<span class="option-key">' + LETTERS[index] + '</span>' +
+          '<span class="option-text">' + escapeHtml(label) + '</span>' +
+          '<span class="option-mark">' + mark + '</span>' +
+        '</button>'
+      );
+    }).join('');
+    return '<div class="options-grid" role="group" aria-label="选项">' + buttons + '</div>';
+  }
+
+  function feedbackHtml(q, session) {
+    const correct = !!q.correct;
+    const word = q.word;
+    let detail = '<b>' + escapeHtml(word.w) + '</b> · ' + escapeHtml(word.d);
+    if (!correct && q.userAnswerLabel) detail += '<br>你的答案：' + escapeHtml(q.userAnswerLabel);
+    if (session.mode === 'new' || !correct) {
+      detail += '<br>' + escapeHtml(word.e) + '<br>' + escapeHtml(word.t);
+    }
+    const xp = q.xpGained ? '<span class="feedback-xp">+' + q.xpGained + ' XP</span>' : '';
+    const label = isLastQuestion(session) ? '查看结果' : '下一题';
+    return (
+      '<div class="feedback feedback--' + (correct ? 'correct' : 'wrong') + '" role="status">' +
+        '<div class="feedback-icon">' + icon(correct ? 'check' : 'x') + '</div>' +
+        '<div class="feedback-copy"><strong>' + (correct ? '答对了' : '再记一遍') + xp + '</strong><p>' + detail + '</p></div>' +
+        '<button type="button" class="feedback-next" data-action="next-question">' + label + icon('arrowRight') + '</button>' +
+      '</div>'
+    );
+  }
+
+  function sessionMeta(session) {
+    if (session && session.sourceOpts && Array.isArray(session.sourceOpts.ids) && session.sourceOpts.ids.length) {
+      return {
+        label: '单词特训',
+        icon: 'target',
+        tint: 'green',
+        desc: '只练选中的这个词，答对或答错都能立刻看到解析'
+      };
+    }
+    return MODE_META[session.mode] || MODE_META['choice-en'];
+  }
+
+  function sessionPageHtml(session) {
+    const q = session.current;
+    if (!q) return '<div class="session-page"></div>';
+    const meta = sessionMeta(session);
+    let statusHtml = '';
+    if (session.mode === 'timed') {
+      statusHtml =
+        '<span class="status-chip status-chip--timer" id="sessionTimerChip">' + icon('timer') + '<span id="sessionTimer">' + Math.max(0, Math.ceil(session.timeLeft)) + 's</span></span>' +
+        '<span class="status-chip status-chip--score">' + icon('target') + '<span>答对 ' + session.correct + '</span></span>';
+    } else if (session.mode === 'survival') {
+      statusHtml =
+        '<span class="hearts" aria-label="剩余 ' + session.lives + ' 条命">' +
+          [0, 1, 2].map((i) => '<span class="heart' + (i < session.lives ? '' : ' is-lost') + '">' + icon('heart') + '</span>').join('') +
+        '</span>' +
+        '<span class="status-chip status-chip--score">' + icon('flame') + '<span>' + session.score + ' 分</span></span>';
+    } else {
+      statusHtml = '<span class="status-chip status-chip--score">' + icon('target') + '<span>' + Math.min(session.index + 1, session.total) + ' / ' + session.total + '</span></span>';
+    }
+
+    let progress = '';
+    if (session.mode === 'timed') {
+      progress = '<div class="session-progress is-timer" id="sessionProgress"><span id="sessionTimerBar" style="width:' + Math.max(0, Math.min(100, (session.timeLeft / TIMED_SECONDS) * 100)) + '%"></span></div>';
+    } else {
+      const done = session.index + (q.answered ? 1 : 0);
+      const pct = session.total ? Math.max(0, Math.min(100, (done / session.total) * 100)) : 0;
+      progress = '<div class="session-progress" id="sessionProgress"><span style="width:' + pct + '%"></span></div>';
+    }
+
+    const stepText = session.mode === 'timed'
+      ? ' TIMED · 第 ' + (session.answered + 1) + ' 题'
+      : session.mode === 'survival'
+        ? ' SURVIVAL · 第 ' + (session.index + 1) + ' / ' + session.total + ' 题'
+        : ' SESSION · 第 ' + (session.index + 1) + ' / ' + session.total + ' 题';
+    const cardClass = 'quiz-card' + (session.mode === 'timed' ? ' timed-card' : '');
+    const flash = session.mode === 'timed'
+      ? '<div class="timed-flash' + (q.answered ? ' is-' + (q.correct ? 'correct' : 'wrong') : '') + '"></div>'
+      : '';
+    const footNote = session.mode === 'timed'
+      ? '60 秒内尽量多答对，答错不扣分。'
+      : session.mode === 'survival'
+        ? '三条命，答错扣一颗心；连对越多，单题得分越高。'
+        : '答错的词会自动加入错题本，答对后会按间隔安排复习。';
+    return (
+      '<div class="session-page">' +
+        '<header class="session-top">' +
+          '<div class="session-id">' +
+            '<button type="button" class="icon-btn" data-action="exit-session" aria-label="退出本组练习" title="退出本组">' + icon('arrowLeft') + '</button>' +
+            '<div class="session-id-text"><span>' + escapeHtml(meta.label) + '</span><strong>' + escapeHtml(meta.desc || meta.label) + '</strong></div>' +
+          '</div>' +
+          '<div class="session-status">' + statusHtml + '</div>' +
+        '</header>' +
+        progress +
+        '<section class="' + cardClass + '" id="quizCard">' +
+          flash +
+          '<div class="quiz-head">' +
+            '<span class="quiz-step">' + stepText + '</span>' +
+            '<div class="quiz-tags">' + quizTagsHtml(session, q) + '</div>' +
+          '</div>' +
+          '<div class="quiz-prompt' + (q.type === 'listen' ? ' quiz-prompt--listening' : '') + '">' + quizPromptHtml(q, session) + '</div>' +
+          optionsHtml(q) +
+          (q.answered && session.mode !== 'timed' ? feedbackHtml(q, session) : '') +
+        '</section>' +
+        '<div class="quiz-footnote">' + icon('info') + '<span>' + footNote + '</span></div>' +
+      '</div>'
+    );
+  }
+
+  function resultStatHtml(label, value, unit) {
+    return '<div class="result-stat"><span>' + label + '</span><strong>' + value + (unit ? '<small>' + unit + '</small>' : '') + '</strong></div>';
+  }
+
+  function resultTitleText(session, accuracy) {
+    if (session.mode === 'timed') {
+      if (session.isRecord) return '时间到！刷新了个人最佳';
+      if (accuracy >= 80) return '时间到！这轮手感火热';
+      return '时间到！下一轮再快一点';
+    }
+    if (session.mode === 'survival') {
+      if (session.lives > 0 && session.answered >= session.total) return '闯关成功，三颗心全部守住';
+      if (session.isRecord) return '刷新纪录！三条命走得更远了';
+      return '三条命用完了，下次再来';
+    }
+    if (accuracy >= 90) return '漂亮！这一组几乎全对';
+    if (accuracy >= 75) return '稳稳拿下，手感正好';
+    if (accuracy >= 50) return '有进步，再练一组就熟了';
+    return '别急，错词已经帮你收好';
+  }
+
+  function resultReviewHtml(session) {
+    if (!session.review.length) return '';
+    const visible = session.reviewExpanded ? session.review : session.review.slice(0, 6);
+    const rows = visible.map(function (item) {
+      return (
+        '<div class="review-row">' +
+          '<div class="review-word"><strong>' + escapeHtml(item.word.w) + '</strong><span>' + escapeHtml(item.word.p) + '</span></div>' +
+          '<div class="review-answer">' + escapeHtml(item.word.d) + '<small>你的答案：' + escapeHtml(item.userAnswer) + '</small></div>' +
+        '</div>'
+      );
+    }).join('');
+    const more = session.review.length > 6
+      ? (session.reviewExpanded
+          ? '<button type="button" class="btn btn--soft btn--sm result-review-more-btn" data-action="toggle-result-review">收起错词</button>'
+          : '<button type="button" class="btn btn--soft btn--sm result-review-more-btn" data-action="toggle-result-review">展开全部 ' + session.review.length + ' 个错词</button>')
+      : '';
+    return (
+      '<section class="result-review">' +
+        '<h2>' + icon('rotate') + '本组错词<span class="pill pill--wrong">' + session.review.length + '</span></h2>' +
+        '<p>这些词已经收进错题本，答对一次就会移出。</p>' +
+        '<div class="review-list">' + rows + '</div>' +
+        more +
+      '</section>'
+    );
+  }
+
+  function resultPageHtml(session) {
+    const meta = sessionMeta(session);
+    const total = session.answered;
+    const accuracy = total ? Math.round((session.correct / total) * 100) : 0;
+    const duration = formatDuration(Date.now() - session.startedAt);
+    const low = accuracy < 60;
+    let scoreValue = session.correct;
+    let scoreUnit = '题';
+    let scoreLabel = '答对题数';
+    if (session.mode === 'survival') {
+      scoreValue = session.score;
+      scoreUnit = '分';
+      scoreLabel = '闯关得分';
+    }
+    let sub = '';
+    if (session.mode === 'timed') {
+      sub = '60 秒里你答了 ' + session.answered + ' 题，答对 ' + session.correct + ' 题。' +
+        (session.isRecord ? '刷新了个人最佳！' : (state.best.timed > 0 ? '个人最佳：' + state.best.timed + ' 题。' : '第一次挑战，已经记下成绩。'));
+    } else if (session.mode === 'survival') {
+      sub = '一路走到第 ' + session.answered + ' 题，答对 ' + session.correct + ' 题，最高连对 ' + session.maxStreak + ' 题。' +
+        (session.isRecord ? '刷新了个人最佳！' : (state.best.survival > 0 ? '个人最佳：' + state.best.survival + ' 分。' : ''));
+    } else if (session.mode === 'new') {
+      sub = '这组新学了 ' + session.answered + ' 个词，用时 ' + duration + '。答对的词会在 1 天后进入复习计划。';
+    } else if (session.mode === 'review') {
+      sub = '这组复习了 ' + session.answered + ' 个到期词，用时 ' + duration + '。答对的词已经按间隔安排了下次复习。';
+    } else if (session.sourceOpts && session.sourceOpts.ids && session.sourceOpts.ids.length) {
+      sub = '这组特训了 ' + session.answered + ' 个词，答对 ' + session.correct + ' 个，用时 ' + duration + '。';
+    } else if (session.mode === 'wrongs') {
+      sub = '这组重练了 ' + session.answered + ' 个错词，答对 ' + session.correct + ' 个，用时 ' + duration + '。';
+    } else {
+      sub = '这组共 ' + session.answered + ' 题，用时 ' + duration + '。';
+    }
+
+    let stats = '';
+    if (session.mode === 'survival') {
+      stats = resultStatHtml('正确率', accuracy, '%') + resultStatHtml('最高连对', session.maxStreak, '题') + resultStatHtml('获得经验', session.xp, 'XP');
+    } else {
+      stats = resultStatHtml('正确率', accuracy, '%') + resultStatHtml('答错', session.wrong, '题') + resultStatHtml('获得经验', session.xp, 'XP');
+    }
+
+    let badgeIcon = meta.icon || 'check';
+    if (session.mode === 'timed') badgeIcon = 'timer';
+    else if (session.mode === 'survival') badgeIcon = 'heart';
+    return (
+      '<div class="session-page session-page--result">' +
+        '<section class="result-card' + (session.isRecord ? ' is-record' : '') + '">' +
+          '<div class="result-badge' + (low ? ' is-miss' : '') + '">' + icon(badgeIcon) + '</div>' +
+          '<div class="result-kicker">' + escapeHtml(meta.label) + ' · ' + (session.endReason === 'time' ? '时间到' : '本组完成') + '</div>' +
+          '<h1 class="result-title">' + escapeHtml(resultTitleText(session, accuracy)) + '</h1>' +
+          '<p class="result-sub">' + escapeHtml(sub) + '</p>' +
+          '<div class="result-score-line"><strong>' + scoreValue + '</strong><span>' + scoreUnit + '</span></div>' +
+          '<div class="result-score-label">' + scoreLabel + '</div>' +
+          '<div class="result-stats">' + stats + '</div>' +
+          '<div class="result-actions">' +
+            '<button type="button" class="btn btn--primary" data-action="retry-session">' + icon('refresh') + '再来一组</button>' +
+            '<button type="button" class="btn btn--soft" data-action="navigate" data-route="mistakes">' + icon('rotate') + '看看错题本</button>' +
+            '<button type="button" class="btn btn--soft" data-action="navigate" data-route="practice">' + icon('target') + '返回练习场</button>' +
+          '</div>' +
+        '</section>' +
+        resultReviewHtml(session) +
+      '</div>'
+    );
+  }
+
+  function renderSession() {
+    const session = activeSession;
+    const main = $('#main');
+    if (!main) return;
+    if (!session) {
+      main.innerHTML = '';
+      return;
+    }
+    if (session.status === 'done') {
+      main.innerHTML = resultPageHtml(session);
+      return;
+    }
+    if (!session.current) {
+      main.innerHTML = '';
+      return;
+    }
+    main.innerHTML = sessionPageHtml(session);
+    if (session.mode === 'timed') startSessionTimer(session);
+    const q = session.current;
+    if (q.type === 'spell' && !q.answered) {
+      window.requestAnimationFrame(function () {
+        const input = $('#spellInput');
+        if (input && activeSession === session && session.current === q) {
+          try { input.focus({ preventScroll: true }); } catch (err) { input.focus(); }
+        }
+      });
+    }
+  }
+
+  /* ----------------------------- Page rendering ----------------------------- */
+
+  function renderCurrentRoute() {
+    const main = $('#main');
+    if (!main) return;
+    switch (ui.route) {
+      case 'home': main.innerHTML = homePageHtml(); break;
+      case 'library': main.innerHTML = libraryPageHtml(); break;
+      case 'practice': main.innerHTML = practicePageHtml(); break;
+      case 'mistakes': main.innerHTML = mistakesPageHtml(); break;
+      case 'stats': main.innerHTML = statsPageHtml(); break;
+      case 'session': renderSession(); break;
+      default: main.innerHTML = homePageHtml();
+    }
+  }
+
+  function renderApp() {
+    ui.route = parseRoute();
+    renderChrome();
+    renderCurrentRoute();
+  }
+
+  function handleRouteChange() {
+    const route = parseRoute();
+    if (route === 'session') {
+      if (!activeSession) {
+        location.replace('#/practice');
+        return;
+      }
+      enterSessionView(activeSession);
+      return;
+    }
+    if (activeSession) {
+      if (activeSession.status === 'active') stopSessionTimer();
+      activeSession = null;
+      cancelSpeech();
+    }
+    ui.route = route;
+    window.scrollTo(0, 0);
+    renderChrome();
+    renderCurrentRoute();
+  }
+
+  /* ----------------------------- Actions ----------------------------- */
+
+  function setLevel(level) {
+    if (!LEVELS[level]) return;
+    if (activeSession && activeSession.status === 'active') {
+      showToast('练习进行中，结束后再切换学习范围', 'info');
+      return;
+    }
+    state.settings.level = level;
+    ui.library.page = 1;
+    saveState();
+    renderApp();
+    showToast('学习范围已切换为' + LEVELS[level].label + '，共 ' + formatNumber(countsForActive().total) + ' 个词', 'check');
+  }
+
+  function clearAllWrongs() {
+    Object.keys(state.progress).forEach(function (key) {
+      state.progress[key].inWrong = false;
+    });
+    saveState();
+    renderApp();
+    showToast('错题本已清空，学习记录仍然保留', 'trash');
+  }
+
+  function resetAllProgress() {
+    stopSessionTimer();
+    cancelSpeech();
+    activeSession = null;
+    state = defaultProfile();
+    ui.library = { query: '', status: 'all', page: 1 };
+    saveState();
+    if (parseRoute() === 'session') {
+      location.hash = '#/home';
+    } else {
+      renderApp();
+    }
+    showToast('全部学习进度已重置', 'trash');
+  }
+
+  function exportBackup() {
+    try {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = '词阶CET-学习备份-' + todayStr() + '.json';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(function () { URL.revokeObjectURL(url); }, 1200);
+      showToast('学习备份已开始下载', 'download');
+    } catch (err) {
+      showToast('导出失败，请检查浏览器的下载权限', 'info');
+    }
+  }
+
+  function handleImportText(text) {
+    try {
+      const parsed = JSON.parse(String(text || ''));
+      const raw = parsed && typeof parsed === 'object' && parsed.state && typeof parsed.state === 'object' ? parsed.state : parsed;
+      if (!raw || typeof raw !== 'object' || (!('progress' in raw) && !('daily' in raw) && !('settings' in raw))) {
+        throw new Error('bad backup');
+      }
+      if (activeSession && activeSession.status === 'active') {
+        showToast('请先完成或退出当前练习，再导入学习备份', 'info');
+        return;
+      }
+      state = normalizeState(raw);
+      ui.library = { query: '', status: 'all', page: 1 };
+      saveState();
+      closeModal();
+      renderApp();
+      showToast('学习备份已导入，进度已恢复', 'check');
+    } catch (err) {
+      showToast('导入失败：请选择词阶导出的 JSON 备份文件', 'info');
+    }
+  }
+
+  function handleToggleFavorite(id) {
+    const word = wordById(id);
+    if (!word) return;
+    const entry = ensureEntry(word.id);
+    entry.favorite = !entry.favorite;
+    saveState();
+    renderChrome();
+    if (ui.route !== 'session') {
+      renderCurrentRoute();
+    }
+    if (ui.modal && ui.modal.type === 'word') refreshWordModal(word.id);
+    showToast(entry.favorite ? '已加入收藏' : '已取消收藏', 'star');
+  }
+
+  function handleAction(action, el, event) {
+    const rawId = el.dataset.id;
+    const id = rawId != null ? Number(rawId) : null;
+    switch (action) {
+      case 'navigate': {
+        const route = el.dataset.route;
+        if (!route) break;
+        if (ui.modal) closeModal();
+        navigate(route);
+        break;
+      }
+      case 'start-session': {
+        const mode = el.dataset.mode;
+        const opts = {};
+        if (rawId != null) opts.ids = [Number(rawId)];
+        startSession(mode, opts);
+        break;
+      }
+      case 'retry-session': {
+        const finished = activeSession;
+        if (!finished) break;
+        startSession(finished.mode, finished.sourceOpts || {});
+        break;
+      }
+      case 'exit-session': {
+        const session = activeSession;
+        if (!session || session.status !== 'active') break;
+        if (session.answered > 0) {
+          openConfirmModal({
+            title: '退出本组练习？',
+            text: '已经答过的题目和学习进度会保留，但这一组不会继续，也不会生成结算。',
+            confirmLabel: '退出练习',
+            cancelLabel: '继续练',
+            icon: 'info',
+            onConfirm: leaveSession
+          });
+        } else {
+          leaveSession();
+        }
+        break;
+      }
+      case 'next-question': nextQuestion(); break;
+      case 'replay-audio': {
+        if (activeSession && activeSession.current) speak(activeSession.current.word.w);
+        break;
+      }
+      case 'toggle-result-review': {
+        if (activeSession && activeSession.status === 'done') {
+          activeSession.reviewExpanded = !activeSession.reviewExpanded;
+          renderSession();
+        }
+        break;
+      }
+      case 'open-word': openWordModal(id); break;
+      case 'speak': {
+        const word = wordById(id);
+        if (word) speak(word.w);
+        break;
+      }
+      case 'open-settings': openSettingsModal(); break;
+      case 'set-level': setLevel(el.dataset.level); break;
+      case 'set-level-seg': {
+        if (activeSession && activeSession.status === 'active') {
+          showToast('练习进行中，结束后再切换学习范围', 'info');
+          break;
+        }
+        const level = el.dataset.level;
+        if (!LEVELS[level]) break;
+        state.settings.level = level;
+        ui.library.page = 1;
+        saveState();
+        renderCurrentRoute();
+        repaintSettings('[data-action="set-level-seg"][data-level="' + level + '"]');
+        break;
+      }
+      case 'set-daily': {
+        const value = Number(el.dataset.value);
+        if (NEW_PER_DAY.indexOf(value) < 0) break;
+        state.settings.dailyNew = value;
+        saveState();
+        renderCurrentRoute();
+        repaintSettings('[data-action="set-daily"][data-value="' + value + '"]');
+        break;
+      }
+      case 'toggle-setting': {
+        const key = el.dataset.key;
+        if (key !== 'sound') break;
+        state.settings.sound = !state.settings.sound;
+        saveState();
+        repaintSettings('[data-action="toggle-setting"][data-key="' + key + '"]');
+        if (state.settings.sound) playTone(true);
+        break;
+      }
+      case 'set-accent': {
+        const accent = el.dataset.accent === 'us' ? 'us' : 'uk';
+        state.settings.accent = accent;
+        saveState();
+        repaintSettings('[data-action="set-accent"][data-accent="' + accent + '"]');
+        break;
+      }
+      case 'close-modal': closeModal(); break;
+      case 'confirm-ok': {
+        const payload = ui.modal && ui.modal.payload;
+        closeModal();
+        if (payload && typeof payload.onConfirm === 'function') payload.onConfirm();
+        break;
+      }
+      case 'toggle-favorite': handleToggleFavorite(id); break;
+      case 'practice-word': {
+        if (id == null) break;
+        closeModal();
+        startSession('wrongs', { ids: [id] });
+        break;
+      }
+      case 'remove-wrong': {
+        const word = wordById(id);
+        if (!word) break;
+        ensureEntry(word.id).inWrong = false;
+        saveState();
+        renderApp();
+        showToast('已把「' + word.w + '」移出错题本', 'check');
+        break;
+      }
+      case 'play-all-wrongs': startSession('wrongs', {}); break;
+      case 'request-clear-wrongs': {
+        openConfirmModal({
+          title: '清空错题本？',
+          text: '错题本里的词会被全部移出，但你的学习记录、复习计划和收藏都会保留。',
+          confirmLabel: '清空错题本',
+          cancelLabel: '再想想',
+          danger: true,
+          icon: 'trash',
+          onConfirm: clearAllWrongs
+        });
+        break;
+      }
+      case 'export-data': exportBackup(); break;
+      case 'import-data': {
+        const picker = $('#importFile');
+        if (picker) {
+          picker.value = '';
+          picker.click();
+        }
+        break;
+      }
+      case 'request-reset': {
+        openConfirmModal({
+          title: '重置全部学习进度？',
+          text: '这会清空经验、连续学习天数、收藏、错题、复习计划和所有作答记录，且无法撤销。建议先导出备份。',
+          confirmLabel: '确认重置',
+          cancelLabel: '先不重置',
+          danger: true,
+          icon: 'trash',
+          onConfirm: resetAllProgress
+        });
+        break;
+      }
+      case 'clear-search': {
+        ui.library.query = '';
+        ui.library.page = 1;
+        renderApp();
+        const input = $('#libSearch');
+        if (input) input.focus();
+        break;
+      }
+      case 'reset-library': {
+        ui.library = { query: '', status: 'all', page: 1 };
+        renderApp();
+        const input = $('#libSearch');
+        if (input) input.focus();
+        break;
+      }
+      case 'set-filter': {
+        ui.library.status = el.dataset.filter || 'all';
+        ui.library.page = 1;
+        renderApp();
+        break;
+      }
+      case 'load-more': {
+        ui.library.page++;
+        refreshLibraryResults();
+        break;
+      }
+      case 'copy-lan': copyLanUrl(); break;
+      default: break;
+    }
+  }
+
+  document.addEventListener('click', function (event) {
+    const target = event.target;
+    if (!target || !target.closest) return;
+    if (target.classList && target.classList.contains('modal-backdrop')) {
+      closeModal();
+      return;
+    }
+    const option = target.closest('[data-option]');
+    if (option) {
+      if (option.disabled) return;
+      const idx = Number(option.dataset.option);
+      if (Number.isInteger(idx)) selectOption(idx);
+      return;
+    }
+    const el = target.closest('[data-action]');
+    if (!el) return;
+    if (el.disabled) return;
+    if (el.tagName === 'A' && el.getAttribute('href')) return;
+    handleAction(el.dataset.action, el, event);
+  });
+
+  document.addEventListener('submit', function (event) {
+    if (event.target && event.target.id === 'spellForm') {
+      event.preventDefault();
+      submitSpell();
+    }
+  });
+
+  document.addEventListener('input', function (event) {
+    const target = event.target;
+    if (!target || target.id !== 'libSearch') return;
+    ui.library.query = target.value;
+    ui.library.page = 1;
+    refreshLibraryResults();
+  });
+
+  document.addEventListener('change', function (event) {
+    const target = event.target;
+    if (!target) return;
+    if (target.id === 'importFile') {
+      const file = target.files && target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function () { handleImportText(reader.result); };
+      reader.onerror = function () { showToast('文件读取失败，请重试', 'info'); };
+      reader.readAsText(file);
+    }
+  });
+
+  document.addEventListener('keydown', function (event) {
+    if (ui.modal) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeModal();
+        return;
+      }
+      if (event.key === 'Tab') {
+        const sheet = $('#modalRoot .modal-sheet');
+        if (!sheet) return;
+        const focusable = $$('button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])', sheet)
+          .filter(function (item) { return item.offsetParent !== null; });
+        if (!focusable.length) {
+          event.preventDefault();
+          sheet.focus();
+          return;
+        }
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && (document.activeElement === first || !sheet.contains(document.activeElement))) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && (document.activeElement === last || !sheet.contains(document.activeElement))) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+      return;
+    }
+
+    const target = event.target;
+    if ((event.key === 'Enter' || event.key === ' ') && target && target.classList && target.classList.contains('lib-row')) {
+      event.preventDefault();
+      openWordModal(Number(target.dataset.id));
+      return;
+    }
+
+    if (parseRoute() !== 'session' || !activeSession || activeSession.status !== 'active') return;
+    const session = activeSession;
+    const q = session.current;
+    if (!q) return;
+    if (q.type === 'spell') return;
+    if (q.answered) {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        nextQuestion();
+      }
+      return;
+    }
+    if (event.key === 'Enter' && session.mode === 'timed') return;
+    if (/^[1-4]$/.test(event.key)) {
+      event.preventDefault();
+      selectOption(Number(event.key) - 1);
+    } else if (/^[a-dA-D]$/.test(event.key)) {
+      event.preventDefault();
+      selectOption(event.key.toUpperCase().charCodeAt(0) - 65);
+    }
+  });
+
+  window.addEventListener('hashchange', handleRouteChange);
+
+  function initApp() {
+    if (!WORDS.length) {
+      const main = $('#main');
+      if (main) main.innerHTML = '<div class="empty"><h3>词库没有成功加载</h3><p>请确认 data/words.js 与 index.html 在同一个站点目录中，然后刷新页面。</p></div>';
+    }
+    const initial = parseRoute();
+    if (initial === 'session') {
+      try { history.replaceState(null, '', '#/home'); } catch (err) { location.hash = '#/home'; }
+      ui.route = 'home';
+    } else {
+      ui.route = initial;
+    }
+    renderChrome();
+    renderCurrentRoute();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initApp);
+  } else {
+    initApp();
+  }
+})();
