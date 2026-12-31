@@ -1,0 +1,24 @@
+{
+  "name": "cijie-cet46",
+  "version": "1.4.0",
+  "private": true,
+  "type": "module",
+  "description": "词阶 CET4·6：只专注四六级单词与语境有声书的静态学习网站（运行时零依赖）。",
+  "scripts": {
+    "start": "node server.mjs",
+    "index:build": "node tools/build_audiobook_index.mjs",
+    "index:check": "node tools/build_audiobook_index.mjs --check",
+    "test": "playwright test",
+    "test:site": "playwright test tests/site.spec.mjs",
+    "test:perf": "playwright test tests/performance.spec.mjs",
+    "lighthouse": "node tools/run_lighthouse.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@lhci/cli": "^0.18.0",
+    "@playwright/test": "^1.66.1",
+    "lighthouse": "^13.9.1"
+  }
+}
