@@ -718,10 +718,10 @@
     const booksPromo = levelBooks.length
       ? '<section class="home-books" aria-labelledby="homeBooksTitle">' +
           '<div class="home-books-copy">' +
-            '<span class="home-books-kicker">' + icon('headphones', 'icon--sm') + ' NEW · 有声小剧场</span>' +
+            '<span class="home-books-kicker">' + icon('headphones', 'icon--sm') + ' LIBRARY · 有声图书馆</span>' +
             '<h2 id="homeBooksTitle">戴上耳机，把单词<span>听成</span>一个故事。</h2>' +
-            '<p>旁白和角色分角色朗读，英文原文、中文译文与高亮词逐句同步。听完还能做一组语境验收，看看这些词放回故事里你还认不认识。</p>' +
-            '<div class="home-books-foot"><a class="home-books-cta" href="#/audiobooks">打开有声书架' + icon('arrowRight', 'icon--sm') + '</a><span>' + levelBooks.length + ' 本短剧 · 多角色配音 · 词义验收</span></div>' +
+            '<p>从契诃夫的经典短篇，到原创多角色短剧。旁白和角色把英文读给你听，一句原文、一句译文；听完再做语境验收，看看这些四六级词放回故事里你还认不认识。</p>' +
+            '<div class="home-books-foot"><a class="home-books-cta" href="#/audiobooks">打开有声书架' + icon('arrowRight', 'icon--sm') + '</a><span>' + levelBooks.length + ' 本有声图书 · 经典全文 + 原创短剧</span></div>' +
           '</div>' +
           '<div class="home-books-art" aria-hidden="true">' +
             levelBooks.slice(0, 3).map(function (book) {
@@ -1240,7 +1240,7 @@
             '<div class="lan-status" id="lanStatus"><i></i><span>' + (publicHost ? '公网静态站点在线 · 可在手机或其他电脑打开' : '本机服务：检测中…') + '</span></div>' +
           '</div>' +
           '<div class="settings-group">' +
-            '<div class="settings-about"><span>词阶 CET4·6 <b>v1.2</b></span><span>共 <b>' + formatNumber(WORDS.length) + '</b> 词</span><span>数据源 <b>exam-data/CETVocabulary</b></span><span>许可 <b>CC BY-NC-SA 4.0</b></span></div>' +
+            '<div class="settings-about"><span>词阶 CET4·6 <b>v1.3</b></span><span>共 <b>' + formatNumber(WORDS.length) + '</b> 词</span><span>数据源 <b>exam-data/CETVocabulary</b></span><span>许可 <b>CC BY-NC-SA 4.0</b></span></div>' +
           '</div>' +
           (active ? '' : '') +
         '</div>' +
@@ -2281,6 +2281,12 @@
 
   const READER_RATES = [0.8, 1, 1.2];
   const BOOK_COVER_ART = {
+    seaside: '<svg viewBox="0 0 220 170" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="158" cy="42" r="20"/><path d="M150 13v9M150 62v9M129 42h9M178 42h9M137 21l7 7M172 56l7 7M179 21l-7 7M144 56l-7 7"/><path d="M20 122c16-10 32-10 48 0s32 10 48 0 32-10 48 0 20 10 36 0"/><path d="M30 139c14-7 28-7 42 0s28 7 42 0 28-7 42 0 18 7 30 0" opacity=".55"/><path d="M50 109c-11-3-17-11-16-21 8 3 14 10 16 21z"/><path d="M56 107h36v16h-8v10h-8v-10H70v10h-8v-10h-6z"/><path d="M92 101c1-6 6-10 13-10 7 0 12 4 14 9l10 3-2 8h-12c-2 5-7 8-13 8H92z"/><path d="M105 100c1-2 3-2 4 0"/></svg>',
+    moon: '<svg viewBox="0 0 220 170" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M146 20a38 38 0 1 0 34 56 32 32 0 0 1-34-56z"/><path d="M32 28v10M27 33h10M74 66v8M70 70h8" opacity=".8"/><path d="M22 149h176"/><path d="M30 128v21M49 128v21M68 128v21M87 128v21M106 128v21M125 128v21M144 128v21M163 128v21M182 128v21" opacity=".6"/><path d="M20 128c30-16 62-16 94 0 24-13 50-13 76 0v6H20z"/><path d="M72 128v-25M72 111c-13-5-18-15-17-27 13 4 19 14 17 27zM72 116c12-4 21-13 23-24-13 3-21 11-23 24z" opacity=".85"/></svg>',
+    candle: '<svg viewBox="0 0 220 170" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M86 149h48v10H86zM97 149V82h26v67"/><path d="M105 82v-9h10v9"/><path d="M110 67c-13-15 4-22 4-35 15 13 19 25 7 35-4 4-8 4-11 0z"/><path d="M110 58c-5-6 2-10 2-15 6 6 8 11 2 15-1 2-3 2-4 0z" opacity=".6"/><path d="M55 72c12-8 26-8 38 0M127 72c12-8 26-8 40 0" opacity=".45"/><path d="M38 149h152"/><path d="M55 151c-11-16-8-27-3-36M166 151c11-16 8-27 3-36" opacity=".75"/></svg>',
+    fire: '<svg viewBox="0 0 220 170" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M112 36c8 22 28 30 28 54 0 21-12 38-28 38s-28-17-28-38c0-14 7-22 12-32 3 10 8 12 10 6 2-10-2-18 6-28z"/><path d="M112 96c8 0 13 8 13 17 0 9-6 15-13 15s-13-6-13-15c0-9 5-11 9-17z" opacity=".55"/><path d="M70 138l86 16M156 138l-86 16"/><path d="M64 146h94" opacity=".6"/><path d="M143 38l4 9M176 54l-2 8M80 44l-6 8M42 114c6-8 14-9 22-4" opacity=".55"/></svg>',
+    woods: '<svg viewBox="0 0 220 170" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M24 149h174"/><path d="M42 149V82M42 107 30 96M42 118l13-11"/><path d="M70 149V57M70 78 57 65M70 91l15-13"/><path d="M101 149V88M101 108l-11-10"/><path d="M138 149V66M138 86l13-12M138 103l-11-10"/><path d="M174 149V82M174 100l-11-10"/><path d="M118 149c9-25 24-42 43-55M26 132l20-10M150 128l34-13" opacity=".45"/><path d="M80 133c5-3 10-3 15 0s10 3 15 0" opacity=".6"/></svg>',
+    rail: '<svg viewBox="0 0 220 170" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 150 96 66M208 150 124 66"/><path d="M32 142h160M43 131h137M53 121h116M63 112h96M72 104h78M80 97h62M87 90h48M93 84h36M99 78h24"/><path d="M170 118l10 10-10 10-10-10z"/><circle cx="170" cy="128" r="4" opacity=".6"/></svg>',
     clock: '<svg viewBox="0 0 220 170" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="152" cy="52" r="34"/><circle cx="152" cy="52" r="26" opacity=".35"/><path d="M152 32v22l12 7"/><path d="M152 11v8M152 85v8M112 52h8M184 52h8"/><path d="M30 132c22-10 42-9 62 1 20-10 40-11 62-1v14c-22-10-42-9-62 1-20-10-40-11-62-1z"/><path d="M92 133v14"/><path d="M130 100c-14 10-22 20-24 32"/></svg>',
     train: '<svg viewBox="0 0 220 170" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="56" y="30" width="98" height="82" rx="15"/><path d="M56 80h98"/><rect x="70" y="43" width="28" height="24" rx="5"/><rect x="112" y="43" width="28" height="24" rx="5"/><circle cx="80" cy="115" r="9"/><circle cx="132" cy="115" r="9"/><path d="M30 140h160M48 150h124"/><path d="M174 60h12M174 74h20M16 92h18"/></svg>',
     garden: '<svg viewBox="0 0 220 170" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M110 146V82"/><path d="M110 112c-22 0-34-12-38-30 22 0 35 12 38 30z"/><path d="M110 98c20-2 32-14 36-32-22 0-34 12-36 32z"/><circle cx="110" cy="58" r="20"/><circle cx="110" cy="58" r="9"/><path d="M110 38c-8-12-4-22 0-28 4 6 8 16 0 28z"/><path d="M132 52c10-10 20-12 28-10-4 8-12 16-28 10z"/><path d="M88 52c-10-10-20-12-28-10 4 8 12 16 28 10z"/><path d="M32 146h156"/></svg>',
@@ -2289,6 +2295,30 @@
 
   function bookCoverArt(motif) {
     return '<div class="ab-art" aria-hidden="true">' + (BOOK_COVER_ART[motif] || BOOK_COVER_ART.clock) + '</div>';
+  }
+
+  function bookUnit(book) {
+    return book && book.kind === 'classic' ? '篇' : '集';
+  }
+
+  function bookSourceHtml(book) {
+    if (book.kind !== 'classic') {
+      return '<p class="reader-source"><span>原创多角色短剧</span><i></i><span>英文与中文均为站内原创</span></p>' +
+        '<p class="reader-translation-note">配音由神经网络多角色语音合成，非真人录音。</p>';
+    }
+    const source = book.source || {};
+    const author = book.author || 'Anton Chekhov';
+    const url = typeof source.url === 'string' && source.url.indexOf('https://www.gutenberg.org/') === 0 ? source.url : '';
+    const parts = ['<span>' + escapeHtml(author) + ' 著</span>'];
+    if (source.translator) parts.push('<span lang="en">' + escapeHtml(source.translator) + ' 英译</span>');
+    if (source.pg) {
+      const label = 'Project Gutenberg #' + escapeHtml(String(source.pg));
+      parts.push(url
+        ? '<a href="' + escapeAttr(url) + '" target="_blank" rel="noopener noreferrer">' + label + icon('arrowUpRight', 'icon--sm') + '</a>'
+        : '<span>' + label + '</span>');
+    }
+    return '<p class="reader-source">' + parts.join('<i></i>') + '</p>' +
+      '<p class="reader-translation-note">英文为所选 Gutenberg 版本全文；中文为机器翻译辅助的站内参考译文，未经人工逐句校订；配音由神经网络多角色语音合成，非真人录音。</p>';
   }
 
   function formatClockTime(seconds) {
@@ -2371,6 +2401,7 @@
             '<span class="ab-len">' + total + ' 段 · ' + formatBookDuration(bookTotalSeconds(book)) + '</span>' +
           '</div>' +
           '<h3 lang="en">' + escapeHtml(book.title) + '</h3>' +
+          '<p class="ab-origin">' + (book.kind === 'classic' ? '契诃夫 · 经典短篇全文' : '原创 · 多角色有声短剧') + '</p>' +
           '<p>' + escapeHtml(book.summary) + '</p>' +
           '<div class="ab-cast-preview">' +
             '<span class="ab-avatars">' + book.cast.map((member) => avatarHtml(member, 'cast-avatar--mini')).join('') + '</span>' +
@@ -2396,24 +2427,24 @@
     const hero =
       '<section class="ab-hero">' +
         '<div class="ab-hero-copy">' +
-          '<p class="eyebrow">AUDIO THEATER · 有声小剧场</p>' +
+          '<p class="eyebrow">AUDIO LIBRARY · 有声图书馆</p>' +
           '<h1>把单词，放进<span>故事</span>里。</h1>' +
-          '<p class="ab-hero-desc">戴上耳机，听旁白和角色把四六级词演给你听。一句英文、一句中文，声音走到哪里，词就亮到哪里——记单词，也可以像追一出短剧。</p>' +
-          '<div class="ab-hero-tags"><span>' + icon('audiobook', 'icon--sm') + ' 多角色配音</span><span>' + icon('sparkles', 'icon--sm') + ' 逐词高亮</span><span>' + icon('target', 'icon--sm') + ' 语境验收</span></div>' +
+          '<p class="ab-hero-desc">从契诃夫的经典短篇，到原创多角色短剧——戴上耳机，听旁白和角色把四六级词读进故事里。一句英文、一句中文，听完再做语境验收。</p>' +
+          '<div class="ab-hero-tags"><span>' + icon('audiobook', 'icon--sm') + ' 多角色配音</span><span>' + icon('sparkles', 'icon--sm') + ' 经典全文 + 原创短剧</span><span>' + icon('target', 'icon--sm') + ' 语境验收</span></div>' +
         '</div>' +
         '<div class="ab-hero-art" aria-hidden="true">' +
           '<div class="ab-rings"><i></i><i></i><i></i></div>' +
           '<div class="ab-hero-card">' +
             '<span class="ab-hero-card-kicker">' + icon('headphones', 'icon--sm') + ' NOW PLAYING</span>' +
             '<strong>双耳之间，<br>故事开场。</strong>' +
-            '<small>多角色配音 · 原声逐词同步</small>' +
+            '<small>经典短篇全文 · 原创多角色短剧</small>' +
           '</div>' +
         '</div>' +
       '</section>';
 
     const stats =
       '<div class="ab-summary-row">' +
-        '<span><i></i>当前书架 <b>' + shown.length + '</b> 本短剧</span>' +
+        '<span><i></i>当前书架 <b>' + shown.length + '</b> 本有声书</span>' +
         '<span><i></i>共 <b>' + totalLines + '</b> 段朗读 · ' + formatBookDuration(totalSeconds) + '</span>' +
         '<span><i></i>已听完 <b>' + doneLines + '</b> 段</span>' +
       '</div>';
@@ -2426,9 +2457,9 @@
         stats +
         (shown.length
           ? '<div class="ab-grid">' + shown.map(bookCardHtml).join('') + '</div>'
-          : '<div class="empty"><h3>这个范围还没有有声书</h3><p>把学习范围切回「全部」或另一个级别，就能看到全部有声短剧。</p></div>') +
+          : '<div class="empty"><h3>这个范围还没有有声书</h3><p>把学习范围切回「全部」或另一个级别，就能看到全部有声图书。</p></div>') +
         '<div class="guide-strip ab-guide">' + icon('info') +
-          '<span><b>怎么玩？</b> 每本短剧由旁白和角色分角色朗读，目标词会带底色并随声音高亮。点目标词可以马上查释义、听单词；听完一段记一段，全部听完再做 4 道语境验收题。验收全部答对，本集才算真正读完。有声书进度单独保存在这台设备，不计入背词统计。</span>' +
+          '<span><b>怎么玩？</b> 每本有声书由旁白和角色分角色朗读，经典短篇保留公版英文全文，目标词会带底色。点目标词可以马上查释义、听单词；听完一段记一段，全部听完再做 4 道语境验收题。验收全部答对，才算真正读完。有声书进度单独保存在这台设备，不计入背词统计。</span>' +
         '</div>' +
       '</section>';
 
@@ -2445,7 +2476,8 @@
     while ((match = re.exec(line.en)) !== null) {
       out += escapeHtml(line.en.slice(last, match.index));
       const lower = match[0].toLowerCase().replace(/’/g, "'");
-      const target = targets.find((word) => lower === word || lower.indexOf(word) === 0);
+      let target = targets.find((word) => lower === word);
+      if (!target) target = targets.find((word) => lower === word + "'s");
       if (target) {
         out += '<button type="button" class="rb-token rb-token--target" data-action="reader-word" data-word="' + escapeAttr(target) + '" data-token="' + tokenIndex + '" title="查看 ' + escapeAttr(target) + ' 的释义">' + escapeHtml(match[0]) + '</button>';
       } else {
@@ -2483,7 +2515,7 @@
   function highlightBookWord(sentence, word) {
     const raw = escapeHtml(sentence || '');
     try {
-      return raw.replace(new RegExp('\\b(' + escapeRegExp(word) + ')[A-Za-z]*\\b', 'gi'), '<mark>$&</mark>');
+      return raw.replace(new RegExp('\\b' + escapeRegExp(word) + '(?:ing|ed|es|s|d|\'s)?\\b', 'gi'), '<mark>$&</mark>');
     } catch (err) {
       return raw;
     }
@@ -2508,6 +2540,7 @@
       return {
         word: item.word,
         line: item.line,
+        context: typeof item.context === 'string' && item.context ? item.context : book.lines[item.line].en,
         options: options,
         correctIndex: options.findIndex((option) => option.correct)
       };
@@ -2517,12 +2550,13 @@
   function readerQuizHtml(book, entry) {
     const total = book.quiz.length;
     const quiz = ui.reader.quiz;
+    const unit = bookUnit(book);
     if (!quiz) {
       return (
-        '<div class="rq-head"><div><p class="eyebrow">STORY CHECK</p><h2>语境验收</h2></div><span class="rq-tag">' + total + ' 个目标词</span></div>' +
+        '<div class="rq-head"><div><p class="eyebrow">STORY CHECK</p><h2>语境验收</h2></div><span class="rq-tag">' + total + ' 道题</span></div>' +
         (entry.quizPassed
-          ? '<div class="rq-pass"><span class="rq-seal">' + icon('check') + '</span><div><strong>本集验收通过</strong><p>故事里的 ' + total + ' 个目标词，你全都认出来了。可以再听一遍，也可以去书架挑下一本。</p></div><button type="button" class="btn btn--ghost btn--sm" data-action="reader-quiz-start">再测一次</button></div>'
-          : '<p class="rq-intro">故事听完，来看看这 ' + total + ' 个词放回句子里你还认不认识。四道题全部答对，本集才算读完；中途退出也没关系，下次回来继续。</p>' +
+          ? '<div class="rq-pass"><span class="rq-seal">' + icon('check') + '</span><div><strong>本' + unit + '验收通过</strong><p>考查的 ' + total + ' 个词，你都认出来了。可以再听一遍，也可以去书架挑下一本。</p></div><button type="button" class="btn btn--ghost btn--sm" data-action="reader-quiz-start">再测一次</button></div>'
+          : '<p class="rq-intro">本' + unit + '听完，来看看这 ' + total + ' 个词放回句子里你还认不认识。四道题全部答对，本' + unit + '才算读完；中途退出也没关系，下次回来继续。</p>' +
             '<div class="rq-idle-foot"><div class="rq-word-preview">' + book.quiz.map((item) => '<span>' + escapeHtml(item.word) + '</span>').join('') + '</div>' +
               '<button type="button" class="btn btn--primary" data-action="reader-quiz-start">' + (entry.quizBest > 0 ? '再测一次' : '开始验收') + icon('arrowRight', 'icon--sm') + '</button></div>' +
             (entry.quizBest > 0 ? '<p class="rq-last">上次验收：答对 ' + entry.quizBest + ' / ' + total + ' 题，全部答对才算通过。</p>' : ''))
@@ -2536,7 +2570,7 @@
         '<div class="rq-head"><div><p class="eyebrow">CHECK COMPLETE</p><h2>验收结果</h2></div><span class="rq-tag rq-tag--' + (passed ? 'pass' : 'retry') + '">' + score + ' / ' + total + '</span></div>' +
         '<div class="rq-result ' + (passed ? 'is-pass' : 'is-retry') + '">' +
           '<span class="rq-result-icon">' + icon(passed ? 'star' : 'refresh') + '</span>' +
-          '<div class="rq-result-copy"><strong>' + (passed ? '全部答对，本集正式读完！' : '还差一点，再听一遍或直接再测一次') + '</strong><p>' + (passed ? '这些词已经在故事里和你见过面，下次在阅读和听力里再遇到，就是老朋友了。' : '答错的词建议点开查一查释义，再回到句子里读一遍。') + '</p></div>' +
+          '<div class="rq-result-copy"><strong>' + (passed ? '全部答对，本' + unit + '正式读完！' : '还差一点，再听一遍或直接再测一次') + '</strong><p>' + (passed ? '这些词已经在文中和你见过面，下次在阅读和听力里再遇到，就是老朋友了。' : '答错的词建议点开查一查释义，再回到句子里读一遍。') + '</p></div>' +
         '</div>' +
         '<div class="rq-review">' +
           quiz.questions.map(function (question, index) {
@@ -2570,8 +2604,8 @@
         return '<i class="' + cls + '"></i>';
       }).join('') + '</div>' +
       '<div class="rq-question">' +
-        '<h3>在刚才的故事里，<span class="rq-word" lang="en">' + escapeHtml(question.word) + '</span> 是什么意思？</h3>' +
-        '<p class="rq-context" lang="en">' + highlightBookWord(book.lines[question.line].en, question.word) + '</p>' +
+        '<h3>' + (book.kind === 'classic' ? '在刚才的段落里，' : '在刚才的故事里，') + '<span class="rq-word" lang="en">' + escapeHtml(question.word) + '</span> 是什么意思？</h3>' +
+        '<p class="rq-context" lang="en">' + highlightBookWord(question.context || book.lines[question.line].en, question.word) + '</p>' +
         '<div class="rq-options">' + optionsHtml + '</div>' +
         (answered
           ? '<div class="rq-feedback ' + (isCorrect ? 'is-correct' : 'is-wrong') + '">' + icon(isCorrect ? 'check' : 'x') +
@@ -2616,6 +2650,8 @@
     const done = entry.completed.length;
     const pct = total ? Math.min(100, done / total * 100) : 0;
     const totalSeconds = bookTotalSeconds(book);
+    const classic = book.kind === 'classic';
+    const unit = bookUnit(book);
     const memberById = {};
     book.cast.forEach((member) => { memberById[member.id] = member; });
     const castHtml = book.cast.map(function (member) {
@@ -2633,7 +2669,7 @@
     return (
       '<div class="page reader-page">' +
         '<div class="reader-topline"><a class="reader-back" href="#/audiobooks">' + icon('arrowLeft', 'icon--sm') + ' 有声书架</a>' +
-          '<span class="reader-topline-meta">' + icon('headphones', 'icon--sm') + ' 多角色有声书 · 共 ' + total + ' 段</span></div>' +
+          '<span class="reader-topline-meta">' + icon('headphones', 'icon--sm') + ' ' + (classic ? '多角色经典短篇 · 共 ' : '多角色有声短剧 · 共 ') + total + ' 段</span></div>' +
         '<section class="reader-hero ab-theme--' + book.theme + '">' +
           '<div class="reader-cover-mini">' +
             '<span class="reader-cover-mini-level">CET-' + bookWordLevel(book) + '</span>' +
@@ -2641,26 +2677,27 @@
             '<div class="reader-cover-mini-title"><small lang="en">' + escapeHtml(book.title) + '</small><strong>' + escapeHtml(book.zhTitle) + '</strong></div>' +
           '</div>' +
           '<div class="reader-hero-main">' +
-            '<p class="eyebrow">AUDIO STORY · ' + escapeHtml(book.genre) + '</p>' +
+            '<p class="eyebrow">' + (classic ? 'CLASSIC SHORT STORY · 契诃夫 · ' : 'AUDIO STORY · ') + escapeHtml(book.genre) + '</p>' +
             '<h1>' + escapeHtml(book.zhTitle) + '</h1>' +
             '<p class="reader-en-title" lang="en">' + escapeHtml(book.title) + '</p>' +
             '<p class="reader-summary">' + escapeHtml(book.summary) + '</p>' +
+            bookSourceHtml(book) +
             '<div class="reader-meta-row">' +
               '<span>' + icon('clock', 'icon--sm') + ' ' + formatBookDuration(totalSeconds) + '</span>' +
               '<span>' + icon('book', 'icon--sm') + ' ' + total + ' 段朗读</span>' +
-              '<span>' + icon('target', 'icon--sm') + ' ' + book.quiz.length + ' 个目标词</span>' +
+              '<span>' + icon('target', 'icon--sm') + ' ' + book.targetWords.length + ' 个目标词</span>' +
               '<span>' + icon('audiobook', 'icon--sm') + ' ' + book.cast.length + ' 个声音</span>' +
             '</div>' +
           '</div>' +
         '</section>' +
         '<div class="reader-layout">' +
           '<aside class="reader-aside">' +
-            '<section class="reader-panel"><h3>本集角色</h3><p class="reader-panel-sub">不同角色，不同声音。</p><div class="cast-list">' + castHtml + '</div></section>' +
+            '<section class="reader-panel"><h3>本' + unit + '角色</h3><p class="reader-panel-sub">不同角色，不同声音。</p><div class="cast-list">' + castHtml + '</div></section>' +
             '<section class="reader-panel"><h3>藏在故事里的词</h3><p class="reader-panel-sub">点任意目标词，查释义、听单词发音。</p><div class="reader-targets">' + targetHtml + '</div></section>' +
-            '<section class="reader-panel reader-progress-card"><h3>本集进度</h3>' +
+            '<section class="reader-panel reader-progress-card"><h3>本' + unit + '进度</h3>' +
               '<div class="reader-progress-top"><strong id="readerDoneCount">' + done + ' / ' + total + '</strong><span>段已听完</span></div>' +
-              '<div class="reader-progress-track" role="progressbar" aria-label="本集已听完段数" aria-valuemin="0" aria-valuemax="' + total + '" aria-valuenow="' + done + '"><i id="readerAsideBar" style="width:' + pct.toFixed(2) + '%"></i></div>' +
-              '<p class="reader-panel-sub">听到这一段的最后一个词，才算听完；全部听完并完成验收，本集才算读完。有声书进度不计入背词统计。</p>' +
+              '<div class="reader-progress-track" role="progressbar" aria-label="本' + unit + '已听完段数" aria-valuemin="0" aria-valuemax="' + total + '" aria-valuenow="' + done + '"><i id="readerAsideBar" style="width:' + pct.toFixed(2) + '%"></i></div>' +
+              '<p class="reader-panel-sub">这一段的朗读结束，才算听完；全部听完并完成验收，本' + unit + '才算读完。有声书进度不计入背词统计。</p>' +
             '</section>' +
           '</aside>' +
           '<section class="reader-main">' +
@@ -2844,7 +2881,8 @@
     }
     syncReaderPlayerUI();
     if (isLast) {
-      showToast('全本听完了！完成下面的语境验收，就算真正读完这一集。', 'star', 3600);
+      const unit = bookUnit(book);
+      showToast('已经听到最后一段了！完成下面的语境验收，才算真正读完这一' + unit + '。', 'star', 3600);
       window.setTimeout(function () {
         if (bookPlayer !== player || ui.reader.quiz) return;
         const quizPanel = $('#readerQuizPanel');
@@ -3078,7 +3116,7 @@
     if (score === total) entry.quizPassed = true;
     saveState();
     renderReaderQuizPanel();
-    if (score === total) showToast('验收全部答对！这集的目标词，你真正读进故事里了。', 'star', 3600);
+    if (score === total) showToast('验收全部答对！这' + bookUnit(book) + '的目标词，你真正读进故事里了。', 'star', 3600);
     else showToast('差一点就全对了。看一眼反馈，再挑战一次吧。', 'info');
     const panel = $('#readerQuizPanel');
     if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
