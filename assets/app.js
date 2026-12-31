@@ -17,7 +17,7 @@
     ? window.CIJIE_BOOK_INDEX.books
     : [];
   const BOOK_INDEX_BY_ID = new Map(BOOK_INDEX.map((book) => [book.id, book]));
-  const AUDIOBOOKS_FULL_URL = 'data/audiobooks.js?v=1.4';
+  const AUDIOBOOKS_FULL_URL = 'data/audiobooks.js?v=1.5';
   let BOOKS = [];
   let BOOK_BY_ID = new Map();
   let booksLoadState = 'idle';
@@ -395,6 +395,26 @@
     return status === 'mastered' ? '已掌握' : status === 'learning' ? '学习中' : '新词';
   }
   function levelLabel(word) { return word.l === 6 ? '六级' : '四级'; }
+  const POS_LABELS = {
+    n: 'n. 名词', v: 'v. 动词', adj: 'adj. 形容词', adv: 'adv. 副词',
+    det: 'det. 限定词', pron: 'pron. 代词', prep: 'prep. 介词', conj: 'conj. 连词',
+    num: 'num. 数词', interj: 'interj. 感叹词', aux: 'aux. 助动词', modal: 'modal. 情态动词',
+    phr: 'phr. 短语'
+  };
+  function wordPosCodes(word) {
+    return word && Array.isArray(word.pos) ? word.pos.filter((p) => POS_LABELS[p]) : [];
+  }
+  function wordPosText(word, separator) {
+    return wordPosCodes(word).map((p) => POS_LABELS[p]).join(separator || ' · ');
+  }
+  function wordPosBadgesHtml(word, className) {
+    return wordPosCodes(word).map((p) => '<span class="' + (className || 'pos-tag') + '">' + escapeHtml(POS_LABELS[p]) + '</span>').join('');
+  }
+  function sharesPos(a, b) {
+    const ap = wordPosCodes(a);
+    const bp = wordPosCodes(b);
+    return ap.some((p) => bp.indexOf(p) >= 0);
+  }
   function countsForActive() {
     const counts = { total: 0, new: 0, learning: 0, mastered: 0, favorite: 0, wrong: 0, due: 0 };
     const today = todayStr();
@@ -478,10 +498,18 @@
   }
 
   function xpInfo() {
-    const level = Math.floor(state.xp / XP_PER_LEVEL) + 1;
-    const inLevel = state.xp % XP_PER_LEVEL;
+    const xp = Math.max(0, Number(state.xp) || 0);
+    const level = Math.floor(xp / XP_PER_LEVEL) + 1;
+    const inLevel = xp % XP_PER_LEVEL;
     const names = ['初识词阶', '稳步积累', '渐入佳境', '词海泛舟', '词力全开', '词汇行者', '词林高手'];
     return { level, inLevel, need: XP_PER_LEVEL - inLevel, percent: Math.round((inLevel / XP_PER_LEVEL) * 100), name: names[Math.min(level - 1, names.length - 1)] };
+  }
+
+  const XP_RULES = { correct: 4, wrong: -3, newBonus: 2, dueBonus: 2 };
+
+  function signedXp(value) {
+    const n = Number(value) || 0;
+    return (n > 0 ? '+' : '') + n;
   }
 
   /* ----------------------------- UI state ----------------------------- */
@@ -801,7 +829,9 @@
     const st = statusFromEntry(e);
     return (
       '<div class="lib-row" role="button" tabindex="0" data-action="open-word" data-id="' + w.id + '" aria-label="查看单词 ' + escapeAttr(w.w) + ' 的详情">' +
-        '<div class="lib-word"><strong>' + escapeHtml(w.w) + '</strong><span class="lib-ipa">' + escapeHtml(w.p) + '</span></div>' +
+        '<div class="lib-word"><strong>' + escapeHtml(w.w) + '</strong><span class="lib-ipa">' + escapeHtml(w.p) + '</span>' +
+          (wordPosCodes(w).length ? '<span class="lib-pos">' + escapeHtml(wordPosText(w)) + '</span>' : '') +
+        '</div>' +
         '<div class="lib-def">' + escapeHtml(w.d) + '</div>' +
         '<div class="lib-meta">' +
           '<span class="pill pill--cet' + w.l + '">' + levelLabel(w) + '</span>' +
@@ -1059,7 +1089,7 @@
           '<aside class="xp-card" aria-label="经验等级">' +
             '<div class="xp-label">' + icon('sparkles', 'icon--sm') + ' 经验等级</div>' +
             '<div class="xp-total">Lv.' + xp.level + ' <small>' + xp.name + '</small></div>' +
-            '<div class="xp-level">累计 ' + state.xp + ' XP · 新词 10 XP / 到期复习 12 XP / 答对 8 XP / 答错 3 XP</div>' +
+            '<div class="xp-level">累计 ' + state.xp + ' XP · 答对 +4 / 答错 −3 · 新词首答 +2 · 到期复习答对 +2（累计不低于 0）</div>' +
             '<div class="xp-bar"><div class="xp-bar-track"><div class="xp-bar-fill" style="width:' + xp.percent + '%"></div></div>' +
               '<div class="xp-bar-note"><span>本级 ' + xp.inLevel + ' / ' + XP_PER_LEVEL + ' XP</span><span>距下一级还差 ' + xp.need + ' XP</span></div>' +
             '</div>' +
@@ -1140,6 +1170,10 @@
             '<div><div class="word-sheet-tags">' + tags + '</div>' +
               '<h2 class="word-sheet-word" id="wordSheetTitle">' + escapeHtml(w.w) + '</h2>' +
               '<div class="word-sheet-ipa">' + escapeHtml(w.p) + ' <span>· 英式音标</span></div>' +
+              (wordPosCodes(w).length ? '<div class="word-sheet-pos" aria-label="词性">' + wordPosBadgesHtml(w, 'pos-tag') + '</div>' : '') +
+              (ui.modal && ui.modal.from && String(ui.modal.from).toLowerCase() !== String(w.w).toLowerCase()
+                ? '<p class="word-sheet-form-note">原文词形 <b lang="en">' + escapeHtml(ui.modal.from) + '</b>，这里显示对应词条 <b lang="en">' + escapeHtml(w.w) + '</b>。</p>'
+                : '') +
             '</div>' +
             '<button type="button" class="word-sheet-sound" data-action="speak" data-id="' + w.id + '" aria-label="朗读单词 ' + escapeAttr(w.w) + '" title="朗读单词">' + icon('volume') + '</button>' +
           '</div>' +
@@ -1164,11 +1198,11 @@
     );
   }
 
-  function openWordModal(id) {
+  function openWordModal(id, from) {
     const w = wordById(id);
     if (!w) return;
     if (!ui.modal) ui.lastFocus = document.activeElement;
-    ui.modal = { type: 'word', id: w.id };
+    ui.modal = { type: 'word', id: w.id, from: from || null };
     paintModal(wordModalHtml(w));
   }
 
@@ -1176,6 +1210,40 @@
     const w = wordById(id);
     if (!w || !ui.modal || ui.modal.type !== 'word') return;
     paintModal(wordModalHtml(w), '.js-word-fav');
+  }
+
+  function glossaryModalHtml(surface, entry) {
+    const label = entry ? entry.w : surface;
+    const def = entry ? entry.d : '暂未收录释义。这个词可能是人名、地名、旧拼写或作品中的生造词，可以结合中文译文理解。';
+    return (
+      '<div class="modal-backdrop">' +
+        '<div class="modal-sheet word-sheet glossary-sheet" role="dialog" aria-modal="true" aria-labelledby="glossaryTitle" tabindex="-1">' +
+          '<div class="sheet-top"><span class="eyebrow">READING GLOSS · 语境词义</span>' +
+            '<button type="button" class="sheet-close" data-action="close-modal" aria-label="关闭词义">' + icon('x') + '</button>' +
+          '</div>' +
+          '<div class="word-sheet-hero">' +
+            '<div><div class="word-sheet-tags"><span class="pill pill--fragment">听书补充释义</span></div>' +
+              '<h2 class="word-sheet-word" id="glossaryTitle">' + escapeHtml(label) + '</h2>' +
+              (String(label).toLowerCase() !== String(surface).toLowerCase()
+                ? '<p class="word-sheet-form-note">原文词形 <b lang="en">' + escapeHtml(surface) + '</b> · 词典原形 <b lang="en">' + escapeHtml(label) + '</b></p>'
+                : '<p class="word-sheet-form-note">英文原文中的词形</p>') +
+            '</div>' +
+            (entry ? '<button type="button" class="word-sheet-sound" data-action="reader-speak" data-word="' + escapeAttr(label) + '" aria-label="朗读 ' + escapeAttr(label) + '" title="朗读单词">' + icon('volume') + '</button>' : '') +
+          '</div>' +
+          '<div class="word-sheet-def"><div class="sheet-label">释义</div><p>' + escapeHtml(def) + '</p></div>' +
+          '<p class="glossary-note">' + icon('info', 'icon--sm') + ' 本词不在四六级主词库中，以上为拓展词典释义，按常见义项整理，请结合故事语境理解。</p>' +
+          '<div class="word-sheet-foot"><span class="word-sheet-status">点任意英文单词都能查词义；带着语境记词，比孤立背词更牢。</span>' +
+            '<div class="sheet-actions"><button type="button" class="btn btn--dark" data-action="close-modal">继续听书</button></div>' +
+          '</div>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function openGlossaryModal(surface, entry) {
+    if (!ui.modal) ui.lastFocus = document.activeElement;
+    ui.modal = { type: 'glossary', surface: surface, entry: entry || null };
+    paintModal(glossaryModalHtml(surface, entry), '.sheet-close');
   }
 
   function confirmSheetHtml(opts) {
@@ -1254,7 +1322,7 @@
             '<div class="lan-status" id="lanStatus"><i></i><span>' + (publicHost ? '公网静态站点在线 · 可在手机或其他电脑打开' : '本机服务：检测中…') + '</span></div>' +
           '</div>' +
           '<div class="settings-group">' +
-            '<div class="settings-about"><span>词阶 CET4·6 <b>v1.4</b></span><span>共 <b>' + formatNumber(WORDS.length) + '</b> 词</span><span>数据源 <b>exam-data/CETVocabulary</b></span><span>许可 <b>CC BY-NC-SA 4.0</b></span></div>' +
+        '<div class="settings-about"><span>词阶 CET4·6 <b>v1.5</b></span><span>共 <b>' + formatNumber(WORDS.length) + '</b> 词</span><span>数据源 <b>exam-data/CETVocabulary</b></span><span>许可 <b>CC BY-NC-SA 4.0</b></span></div>' +
           '</div>' +
           (active ? '' : '') +
         '</div>' +
@@ -1296,6 +1364,11 @@
       if (lanUrl) lanUrl.textContent = onlineAddress();
       el.classList.add('is-online');
       text.textContent = '公网静态站点在线 · 学习进度保存在当前浏览器';
+      return;
+    }
+    if (location.protocol === 'file:') {
+      el.classList.remove('is-online');
+      text.textContent = '当前为离线文件模式或局域网不可用，仅本机浏览器可访问。';
       return;
     }
     try {
@@ -1506,7 +1579,12 @@
     const seenDef = new Set([String(word.d)]);
     const seenWord = new Set([normalizeSpelling(word.w)]);
     const picked = [];
-    const pool = activeWords().filter((item) => item.id !== word.id && item.d !== word.d && normalizeSpelling(item.w) !== normalizeSpelling(word.w));
+    const basePool = activeWords().filter((item) => item.id !== word.id && item.d !== word.d && normalizeSpelling(item.w) !== normalizeSpelling(word.w));
+    const samePosPool = wordPosCodes(word).length ? basePool.filter((item) => sharesPos(word, item)) : [];
+    const samePosAll = wordPosCodes(word).length
+      ? WORDS.filter((item) => item.id !== word.id && item.d !== word.d && normalizeSpelling(item.w) !== normalizeSpelling(word.w) && sharesPos(word, item))
+      : [];
+    const nearIds = new Set((Array.isArray(word.near) ? word.near : []).map((id) => Number(id)));
     function takeFrom(list) {
       for (const item of shuffle(list)) {
         if (picked.length >= count) break;
@@ -1517,11 +1595,10 @@
         picked.push(item);
       }
     }
-    takeFrom(pool.filter((item) => item.l === word.l));
-    if (picked.length < count) takeFrom(pool);
-    if (picked.length < count) {
-      takeFrom(WORDS.filter((item) => item.id !== word.id && item.d !== word.d && normalizeSpelling(item.w) !== normalizeSpelling(word.w)));
-    }
+    // 优先取同词性的近义干扰项，再用同词性词补足；绝不混入其他词性。
+    takeFrom(samePosPool.filter((item) => nearIds.has(item.id)));
+    takeFrom(samePosPool.filter((item) => !nearIds.has(item.id)));
+    takeFrom(samePosAll);
     return picked;
   }
 
@@ -1536,11 +1613,19 @@
       selectedIndex: null,
       userAnswerLabel: '',
       xpGained: 0,
+      xpDelta: 0,
       multiplier: 1
     };
     if (type !== 'spell') {
-      question.options = shuffle([word].concat(distractorWords(word, 3)));
-      question.answerIndex = question.options.findIndex((item) => item.id === word.id);
+      const distractors = distractorWords(word, 3);
+      if (distractors.length < 3) {
+        // 词库中没有足够的同词性词可凑成四个选项（如 the、a），改为拼写题，绝不混入其他词性。
+        type = 'spell';
+        question.type = 'spell';
+      } else {
+        question.options = shuffle([word].concat(distractors));
+        question.answerIndex = question.options.findIndex((item) => item.id === word.id);
+      }
     }
     question.labelFor = function (option) {
       return (type === 'choice-cn' || type === 'cloze') ? option.w : option.d;
@@ -1650,6 +1735,7 @@
 
     const outcome = applyAnswer(session, q, !!correct);
     q.xpGained = outcome.xp;
+    q.xpDelta = outcome.xpDelta;
     session.answered++;
     session.xp += outcome.xp;
 
@@ -1686,16 +1772,15 @@
     const today = todayStr();
     const wasNew = !entry.seenDay;
     const wasDue = !wasNew && !!entry.due && entry.due <= today;
-    let xp = 0;
+    let xpDelta = correct ? XP_RULES.correct : XP_RULES.wrong;
 
     if (wasNew) {
-      xp += 10;
       entry.seenDay = today;
       entry.interval = 1;
       entry.due = shiftDay(today, 1);
+      if (correct) xpDelta += XP_RULES.newBonus;
     }
-    if (wasDue) xp += 12;
-    xp += correct ? 8 : 3;
+    if (wasDue && correct) xpDelta += XP_RULES.dueBonus;
 
     if (correct) {
       entry.correct++;
@@ -1722,16 +1807,19 @@
     day.answered++;
     if (correct) day.correct++;
     if (wasNew) day.newWords++;
-    day.xp += xp;
 
     const modeStat = ensureModeStat(session.mode);
     modeStat.answered++;
     if (correct) modeStat.correct++;
-    modeStat.xp += xp;
 
-    state.xp += xp;
+    // 累计经验不降到 0 以下；正确答案给正反馈，错误答案真实扣分。
+    const beforeXp = Math.max(0, Number(state.xp) || 0);
+    state.xp = Math.max(0, beforeXp + xpDelta);
+    const applied = state.xp - beforeXp;
+    day.xp = Math.max(0, (Number(day.xp) || 0) + applied);
+    modeStat.xp = Math.max(0, (Number(modeStat.xp) || 0) + applied);
     saveState();
-    return { xp: xp, wasNew: wasNew, wasDue: wasDue };
+    return { xp: applied, xpDelta: xpDelta, wasNew: wasNew, wasDue: wasDue };
   }
 
   function leaveSession() {
@@ -2045,6 +2133,7 @@
       return (
         '<button type="button" class="' + cls + '" data-option="' + index + '"' + (q.answered ? ' disabled' : '') + ' aria-label="选项 ' + LETTERS[index] + '：' + escapeAttr(label) + '">' +
           '<span class="option-key">' + LETTERS[index] + '</span>' +
+          (useWordOptions ? wordPosCodes(option).map((p) => '<span class="pos-tag option-pos">' + escapeHtml(p + '.') + '</span>').join('') : '') +
           '<span class="option-text">' + escapeHtml(label) + '</span>' +
           '<span class="option-mark">' + mark + '</span>' +
         '</button>'
@@ -2061,7 +2150,13 @@
     if (session.mode === 'new' || !correct) {
       detail += '<br>' + (word.frag ? '<span class="frag-inline">真题片段</span> ' : '') + escapeHtml(word.e) + '<br>' + escapeHtml(word.t);
     }
-    const xp = q.xpGained ? '<span class="feedback-xp">+' + q.xpGained + ' XP</span>' : '';
+    let xp = '';
+    if (q.xpDelta > 0) {
+      xp = '<span class="feedback-xp">+' + q.xpDelta + ' XP</span>';
+    } else if (q.xpDelta < 0) {
+      const floorNote = q.xpGained === 0 ? '（已扣至 0）' : (q.xpGained !== q.xpDelta ? '（实际 ' + q.xpGained + '）' : '');
+      xp = '<span class="feedback-xp feedback-xp--penalty">−' + Math.abs(q.xpDelta) + ' XP' + floorNote + '</span>';
+    }
     const label = isLastQuestion(session) ? '查看结果' : '下一题';
     return (
       '<div class="feedback feedback--' + (correct ? 'correct' : 'wrong') + '" role="status">' +
@@ -2233,9 +2328,9 @@
 
     let stats = '';
     if (session.mode === 'survival') {
-      stats = resultStatHtml('正确率', accuracy, '%') + resultStatHtml('最高连对', session.maxStreak, '题') + resultStatHtml('获得经验', session.xp, 'XP');
+      stats = resultStatHtml('正确率', accuracy, '%') + resultStatHtml('最高连对', session.maxStreak, '题') + resultStatHtml('净经验', signedXp(session.xp), 'XP');
     } else {
-      stats = resultStatHtml('正确率', accuracy, '%') + resultStatHtml('答错', session.wrong, '题') + resultStatHtml('获得经验', session.xp, 'XP');
+      stats = resultStatHtml('正确率', accuracy, '%') + resultStatHtml('答错', session.wrong, '题') + resultStatHtml('净经验', signedXp(session.xp), 'XP');
     }
 
     let badgeIcon = meta.icon || 'check';
@@ -2439,6 +2534,155 @@
     return fallback || WORD_BY_TEXT.get(key) || null;
   }
 
+  const READER_GLOSSARY_URL = 'data/audiobooks-glossary.js?v=1.5';
+  let readerGlossaryPromise = null;
+  let readerLookupSeq = 0;
+  const READER_IRREGULAR = {
+    am: 'be', is: 'be', are: 'be', was: 'be', were: 'be', been: 'be', being: 'be',
+    has: 'have', had: 'have', having: 'have', does: 'do', did: 'do', done: 'do',
+    went: 'go', gone: 'go', said: 'say', made: 'make', took: 'take', taken: 'take',
+    came: 'come', saw: 'see', seen: 'see', knew: 'know', known: 'know',
+    thought: 'think', told: 'tell', gave: 'give', given: 'give', found: 'find',
+    felt: 'feel', brought: 'bring', began: 'begin', begun: 'begin', kept: 'keep',
+    held: 'hold', wrote: 'write', written: 'write', stood: 'stand', heard: 'hear',
+    meant: 'mean', met: 'meet', ran: 'run', paid: 'pay', sat: 'sit',
+    spoke: 'speak', spoken: 'speak', led: 'lead', grew: 'grow', grown: 'grow',
+    lost: 'lose', fell: 'fall', fallen: 'fall', sent: 'send', built: 'build',
+    understood: 'understand', drew: 'draw', drawn: 'draw', broke: 'break',
+    broken: 'break', spent: 'spend', rose: 'rise', risen: 'rise', drove: 'drive',
+    driven: 'drive', bought: 'buy', wore: 'wear', worn: 'wear', chose: 'choose',
+    chosen: 'choose', sought: 'seek', threw: 'throw', thrown: 'throw',
+    caught: 'catch', dealt: 'deal', won: 'win', forgot: 'forget', forgotten: 'forget',
+    ate: 'eat', eaten: 'eat', drank: 'drink', drunk: 'drink', sang: 'sing',
+    sung: 'sing', swam: 'swim', swum: 'swim', slept: 'sleep', struck: 'strike',
+    taught: 'teach', fled: 'flee', fought: 'fight', lay: 'lie', lain: 'lie',
+    laid: 'lay', left: 'leave', became: 'become', children: 'child', men: 'man',
+    women: 'woman', feet: 'foot', teeth: 'tooth', mice: 'mouse', geese: 'goose',
+    worse: 'bad', worst: 'bad', better: 'good', best: 'good',
+    "won't": 'will', "can't": 'can', "shan't": 'shall', "ain't": 'be'
+  };
+
+  function readerWordCandidates(surface) {
+    const raw = String(surface || '').toLowerCase().replace(/[’]/g, "'");
+    const forms = [];
+    function add(form) {
+      if (!form || form.length < 2 || forms.indexOf(form) >= 0) return;
+      forms.push(form);
+    }
+    add(raw);
+    if (raw.endsWith("n't")) add(raw.slice(0, -3));
+    if (raw.endsWith("'s")) add(raw.slice(0, -2));
+    for (const [suffix, cut] of [["'ll", 3], ["'re", 3], ["'ve", 3], ["'d", 2], ["'m", 2]]) {
+      if (raw.endsWith(suffix)) add(raw.slice(0, -cut));
+    }
+    const bases = forms.slice();
+    for (const form of bases) {
+      if (READER_IRREGULAR[form]) add(READER_IRREGULAR[form]);
+      if (form.endsWith('ies')) add(form.slice(0, -3) + 'y');
+      if (form.endsWith('ied')) add(form.slice(0, -3) + 'y');
+      if (form.endsWith('ves')) {
+        add(form.slice(0, -3) + 'f');
+        add(form.slice(0, -3) + 'fe');
+      }
+      if (form.endsWith('ing')) {
+        const stem = form.slice(0, -3);
+        add(stem);
+        add(stem + 'e');
+        if (stem.length >= 3 && stem[stem.length - 1] === stem[stem.length - 2]) add(stem.slice(0, -1));
+        if (form.endsWith('ying')) add(form.slice(0, -4) + 'ie');
+      }
+      if (form.endsWith('ed')) {
+        const stem = form.slice(0, -2);
+        add(stem);
+        add(stem + 'e');
+        if (stem.length >= 3 && stem[stem.length - 1] === stem[stem.length - 2]) add(stem.slice(0, -1));
+      }
+      if (form.endsWith('ies') || form.endsWith('ied')) {
+        add(form.slice(0, -3) + 'y');
+      } else if (form.endsWith('es')) {
+        add(form.slice(0, -2));
+        add(form.slice(0, -1));
+      } else if (form.endsWith('s') && !form.endsWith('ss')) {
+        add(form.slice(0, -1));
+      }
+      if (form.endsWith('ier')) add(form.slice(0, -3) + 'y');
+      else if (form.endsWith('er')) {
+        add(form.slice(0, -2));
+        add(form.slice(0, -1));
+      }
+      if (form.endsWith('iest')) add(form.slice(0, -4) + 'y');
+      else if (form.endsWith('est')) {
+        add(form.slice(0, -3));
+        add(form.slice(0, -2));
+      }
+      if (form.endsWith('ly')) {
+        add(form.slice(0, -2));
+        add(form.slice(0, -2) + 'e');
+      }
+    }
+    for (const form of forms.slice()) {
+      if (READER_IRREGULAR[form]) add(READER_IRREGULAR[form]);
+    }
+    return forms;
+  }
+
+  function loadReaderGlossary() {
+    if (window.CIJIE_READER_GLOSSARY) return Promise.resolve(window.CIJIE_READER_GLOSSARY);
+    if (readerGlossaryPromise) return readerGlossaryPromise;
+    readerGlossaryPromise = new Promise(function (resolve, reject) {
+      const script = document.createElement('script');
+      script.src = READER_GLOSSARY_URL;
+      script.async = true;
+      script.onload = function () {
+        if (window.CIJIE_READER_GLOSSARY) resolve(window.CIJIE_READER_GLOSSARY);
+        else reject(new Error('补充词典为空'));
+      };
+      script.onerror = function () { reject(new Error('补充词典加载失败')); };
+      document.head.appendChild(script);
+    }).catch(function (error) {
+      readerGlossaryPromise = null;
+      throw error;
+    });
+    return readerGlossaryPromise;
+  }
+
+  async function lookupReaderWord(surface) {
+    const raw = String(surface || '').trim();
+    if (!raw) return;
+    const seq = ++readerLookupSeq;
+    const currentBook = bookPlayer ? BOOK_BY_ID.get(bookPlayer.bookId) : null;
+    if (bookPlayer && !bookPlayer.audio.paused) bookPlayer.audio.pause();
+    const forms = readerWordCandidates(raw);
+    for (const form of forms) {
+      const found = findWordInBook(currentBook, form);
+      if (found) {
+        if (seq !== readerLookupSeq) return;
+        openWordModal(found.id, raw);
+        speak(found.w);
+        return;
+      }
+    }
+    let glossary = null;
+    try {
+      const loaded = await loadReaderGlossary();
+      glossary = loaded && loaded.entries ? loaded.entries : loaded;
+    } catch (error) {
+      if (seq !== readerLookupSeq) return;
+      showToast('补充词典暂时没有加载成功，请检查网络后再试', 'info');
+      return;
+    }
+    if (seq !== readerLookupSeq) return;
+    let entry = null;
+    for (const form of forms) {
+      if (glossary && Object.prototype.hasOwnProperty.call(glossary, form)) {
+        entry = glossary[form];
+        break;
+      }
+    }
+    openGlossaryModal(raw, entry);
+    if (entry) speak(entry.w || raw);
+  }
+
   function emptyBookEntry() {
     return { lastLine: 0, completed: [], quizBest: 0, quizPassed: false };
   }
@@ -2567,9 +2811,9 @@
       let target = targets.find((word) => lower === word);
       if (!target) target = targets.find((word) => lower === word + "'s");
       if (target) {
-        out += '<button type="button" class="rb-token rb-token--target" data-action="reader-word" data-word="' + escapeAttr(target) + '" data-token="' + tokenIndex + '" title="查看 ' + escapeAttr(target) + ' 的释义">' + escapeHtml(match[0]) + '</button>';
+        out += '<button type="button" class="rb-token rb-token--target" data-action="reader-word" data-word="' + escapeAttr(match[0]) + '" data-token="' + tokenIndex + '" title="查看 ' + escapeAttr(match[0]) + ' 的释义">' + escapeHtml(match[0]) + '</button>';
       } else {
-        out += '<span class="rb-token" data-token="' + tokenIndex + '">' + escapeHtml(match[0]) + '</span>';
+        out += '<button type="button" class="rb-token rb-token--lookup" data-action="reader-word" data-word="' + escapeAttr(match[0]) + '" data-token="' + tokenIndex + '" title="查看 ' + escapeAttr(match[0]) + ' 的释义">' + escapeHtml(match[0]) + '</button>';
       }
       last = re.lastIndex;
       tokenIndex++;
@@ -2781,7 +3025,7 @@
         '<div class="reader-layout">' +
           '<aside class="reader-aside">' +
             '<section class="reader-panel"><h3>本' + unit + '角色</h3><p class="reader-panel-sub">不同角色，不同声音。</p><div class="cast-list">' + castHtml + '</div></section>' +
-            '<section class="reader-panel"><h3>藏在故事里的词</h3><p class="reader-panel-sub">点任意目标词，查释义、听单词发音。</p><div class="reader-targets">' + targetHtml + '</div></section>' +
+            '<section class="reader-panel"><h3>藏在故事里的词</h3><p class="reader-panel-sub">点任意英文单词都能查释义、听发音；荧光色是本段目标词。</p><div class="reader-targets">' + targetHtml + '</div></section>' +
             '<section class="reader-panel reader-progress-card"><h3>本' + unit + '进度</h3>' +
               '<div class="reader-progress-top"><strong id="readerDoneCount">' + done + ' / ' + total + '</strong><span>段已听完</span></div>' +
               '<div class="reader-progress-track" role="progressbar" aria-label="本' + unit + '已听完段数" aria-valuemin="0" aria-valuemax="' + total + '" aria-valuenow="' + done + '"><i id="readerAsideBar" style="width:' + pct.toFixed(2) + '%"></i></div>' +
@@ -3492,15 +3736,12 @@
       case 'reader-prev': readerStep(-1); break;
       case 'reader-next': readerStep(1); break;
       case 'reader-word': {
-        const currentBook = bookPlayer ? BOOK_BY_ID.get(bookPlayer.bookId) : null;
-        const targetWord = findWordInBook(currentBook, el.dataset.word);
-        if (!targetWord) {
-          showToast('这个词暂时没有找到词库释义', 'info');
-          break;
-        }
-        if (bookPlayer && !bookPlayer.audio.paused) bookPlayer.audio.pause();
-        openWordModal(targetWord.id);
-        speak(targetWord.w);
+        lookupReaderWord(el.dataset.word);
+        break;
+      }
+      case 'reader-speak': {
+        const word = el.dataset.word;
+        if (word) speak(word);
         break;
       }
       case 'reader-quiz-start': startReaderQuiz(); break;
