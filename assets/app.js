@@ -17,7 +17,7 @@
     ? window.CIJIE_BOOK_INDEX.books
     : [];
   const BOOK_INDEX_BY_ID = new Map(BOOK_INDEX.map((book) => [book.id, book]));
-  const AUDIOBOOKS_FULL_URL = 'data/audiobooks.js?v=1.5';
+  const AUDIOBOOKS_FULL_URL = 'data/audiobooks.js?v=1.6';
   let BOOKS = [];
   let BOOK_BY_ID = new Map();
   let booksLoadState = 'idle';
@@ -28,6 +28,8 @@
     if (key && !WORD_BY_TEXT.has(key)) WORD_BY_TEXT.set(key, word);
   });
   const STORE_KEY = 'cijie-cet-profile-v1';
+  const SITE_VERSION = '1.6';
+  const PET = window.CIJIE_PET;
   const XP_PER_LEVEL = 120;
   const REVIEW_INTERVALS = [0, 1, 2, 4, 7, 15, 30, 60];
   const NEW_PER_DAY = [5, 10, 15, 20, 30];
@@ -104,7 +106,9 @@
     next: '<path d="M18 5.5v13"/><path d="M5.5 6.5 15 12l-9.5 5.5z" fill="currentColor" stroke="none"/>',
     audiobook: '<path d="M4 6.8c2.9-.3 5.2.4 7.2 1.9v11.6c-2-1.5-4.3-2.2-7.2-1.9z"/><path d="M20 6.8c-2.9-.3-5.2.4-7.2 1.9v11.6c2-1.5 4.3-2.2 7.2-1.9z"/><path d="M6.8 10.7h1.8M6.8 13.9h1.8M15.6 10.7h1.8M15.6 13.9h1.8"/>',
     refresh: '<path d="M20 7.5v5h-5"/><path d="M4.5 16.5v-5h5"/><path d="M6.6 8.3a7 7 0 0 1 11.6-1.8L20 12.5"/><path d="M17.4 15.7a7 7 0 0 1-11.6 1.8L3.5 11.5"/>',
-    lock: '<rect x="4.5" y="10" width="15" height="10.5" rx="2.2"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10"/>'
+    lock: '<rect x="4.5" y="10" width="15" height="10.5" rx="2.2"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10"/>',
+    fish: '<path d="M4 12c2.4-3.8 5.6-5.4 9.2-5.4 2.8 0 5 1.6 6.6 4.2l1.7 1.2-1.7 1.2C18.2 15.8 16 17.4 13.2 17.4 9.6 17.4 6.4 15.8 4 12z"/><path d="M4 12c1.4-1.8 2.8-3 4.6-3.6"/><circle cx="15.4" cy="10.8" r=".8" fill="currentColor" stroke="none"/>',
+    coin: '<circle cx="12" cy="12" r="8.6"/><path d="M14.6 8.8c-.6-.7-1.5-1-2.6-1-1.6 0-2.7.8-2.7 2s1 1.7 2.7 2c1.8.3 2.9.9 2.9 2.2 0 1.3-1.2 2.2-3 2.2-1.2 0-2.2-.3-3-1"/><path d="M12 6.3v11.4"/>'
   };
 
   const LOGO_SVG = '<svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="18" fill="#125c48"/><circle cx="55" cy="-4" r="22" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="5"/><rect x="13" y="36" width="10" height="14" rx="3" fill="#d8f36c"/><rect x="27" y="27" width="10" height="23" rx="3" fill="#fffdf8"/><rect x="41" y="17" width="10" height="33" rx="3" fill="#fffdf8"/><circle cx="46" cy="13" r="4" fill="#ff8a5b"/></svg>';
@@ -227,6 +231,7 @@
       best: { timed: 0, survival: 0 },
       modeStats: {},
       books: {},
+      pet: PET.defaultPet(),
       settings: { level: 'all', dailyNew: 10, accent: 'uk', sound: true, onlineAudio: true }
     };
   }
@@ -325,13 +330,16 @@
       }
     }
     out.books = normalizeBooksProgress(raw.books, Array.isArray(catalog) ? catalog : (BOOKS.length ? BOOKS : BOOK_INDEX));
+    out.pet = PET.normalizePet(raw.pet, Date.now());
     return out;
   }
 
+  let profilePersisted = false;
   function loadState() {
     try {
       const text = window.localStorage.getItem(STORE_KEY);
       if (!text) return defaultProfile();
+      profilePersisted = true;
       return normalizeState(JSON.parse(text));
     } catch (err) {
       return defaultProfile();
@@ -344,6 +352,7 @@
   function saveState() {
     try {
       window.localStorage.setItem(STORE_KEY, JSON.stringify(state));
+      profilePersisted = true;
       return true;
     } catch (err) {
       if (!storageWarned) {
@@ -431,6 +440,75 @@
     }
     return counts;
   }
+
+  /* ----------------------------- 大肥鱼成长与照护 ----------------------------- */
+
+  let petBootReport = null;
+  let petSceneScriptPromise = null;
+  let petUiRefreshTimer = null;
+
+  function masteredWordCount() {
+    let n = 0;
+    for (const word of WORDS) {
+      if (statusFromEntry(state.progress[String(word.id)]) === 'mastered') n++;
+    }
+    return n;
+  }
+
+  function petProgressInfo() {
+    return PET.levelProgress(masteredWordCount(), WORDS.length);
+  }
+
+  function petTheme() {
+    return PET.themeForId(state.pet.theme) || PET.THEMES[0];
+  }
+
+  function petMood() {
+    return PET.moodInfo(state.pet);
+  }
+
+  function petGiftEmojis() {
+    return (state.pet.displayGifts || [])
+      .map((giftId) => PET.ITEM_BY_ID.get(giftId))
+      .filter(Boolean)
+      .map((item) => item.emoji)
+      .slice(-12);
+  }
+
+  function formatPetElapsed(hours) {
+    if (hours >= 24) return Math.floor(hours / 24) + ' 天';
+    if (hours >= 1) return Math.floor(hours) + ' 小时';
+    return Math.max(1, Math.round(hours * 60)) + ' 分钟';
+  }
+
+  function tickPet(options) {
+    const opts = options || {};
+    const now = Date.now();
+    const beforeMood = petMood();
+    const elapsed = PET.applyElapsed(state.pet, now);
+    const progress = petProgressInfo();
+    const sync = PET.syncLevel(state.pet, progress.mastered, WORDS.length, now);
+    const afterMood = petMood();
+    const result = { elapsed, sync, beforeMood, afterMood };
+    if (opts.boot) {
+      const sLost = Number(elapsed.satietyLost) || 0;
+      const hLost = Number(elapsed.hydrationLost) || 0;
+      const bLost = Number(elapsed.bondLost) || 0;
+      if ((elapsed.hours >= 0.5 && (sLost + hLost + bLost >= 1)) || (beforeMood.id !== afterMood.id && elapsed.hours >= 0.25)) {
+        let note = '大肥鱼一直在小屋等你，离开了 ' + formatPetElapsed(elapsed.hours);
+        if (sLost >= 0.1) note += '，饱食 −' + PET.round1(sLost);
+        if (hLost >= 0.1) note += '，水分 −' + PET.round1(hLost);
+        if (bLost >= 0.1) note += '，好感 −' + PET.round1(bLost);
+        petBootReport = note + '。现在它' + afterMood.short + '，快哄哄它吧。';
+      }
+    }
+    if (sync.newLevels.length && opts.announce !== false) {
+      const reached = sync.newLevels[sync.newLevels.length - 1];
+      showToast('大肥鱼长大啦！升到 Lv.' + reached + '，还收到了 ' + sync.coins + ' 金币奖励', 'star', 4800);
+    }
+    if (opts.persist !== false && profilePersisted) saveState();
+    return result;
+  }
   function dueIdsActive() {
     const today = todayStr();
     const ids = [];
@@ -498,11 +576,11 @@
   }
 
   function xpInfo() {
-    const xp = Math.max(0, Number(state.xp) || 0);
-    const level = Math.floor(xp / XP_PER_LEVEL) + 1;
-    const inLevel = xp % XP_PER_LEVEL;
-    const names = ['初识词阶', '稳步积累', '渐入佳境', '词海泛舟', '词力全开', '词汇行者', '词林高手'];
-    return { level, inLevel, need: XP_PER_LEVEL - inLevel, percent: Math.round((inLevel / XP_PER_LEVEL) * 100), name: names[Math.min(level - 1, names.length - 1)] };
+    const progress = petProgressInfo();
+    return {
+      level: progress.level, inLevel: progress.mastered, need: progress.need,
+      percent: progress.percent, name: progress.title, threshold: progress.nextAt, total: progress.total, maxed: progress.maxed
+    };
   }
 
   const XP_RULES = { correct: 4, wrong: -3, newBonus: 2, dueBonus: 2 };
@@ -518,6 +596,7 @@
     route: 'home',
     library: { query: '', status: 'all', page: 1 },
     reader: { quiz: null },
+    pet: { tab: 'shop', filter: 'food' },
     modal: null,
     lastFocus: null,
     lastDay: todayStr()
@@ -531,13 +610,14 @@
   let bookRaf = null;
   const bookPrefs = { autoplay: true, rate: 1, showZh: true };
 
-  const ROUTES = ['home', 'library', 'audiobooks', 'reader', 'practice', 'mistakes', 'stats', 'session'];
+  const ROUTES = ['home', 'library', 'audiobooks', 'reader', 'practice', 'mistakes', 'pet', 'stats', 'session'];
   const NAV_ITEMS = [
     { id: 'home', label: '首页', short: '首页', icon: 'home' },
     { id: 'library', label: '单词词库', short: '词库', icon: 'book' },
     { id: 'audiobooks', label: '有声书', short: '听书', icon: 'audiobook' },
     { id: 'practice', label: '练习场', short: '练词', icon: 'target' },
     { id: 'mistakes', label: '错题本', short: '错题', icon: 'rotate' },
+    { id: 'pet', label: '大肥鱼', short: '鱼屋', icon: 'fish' },
     { id: 'stats', label: '学习数据', short: '数据', icon: 'chart' }
   ];
 
@@ -784,7 +864,398 @@
         '<a href="#/stats">词库来源与许可 ' + icon('arrowUpRight', 'icon--sm') + '</a>' +
       '</div>';
 
-    return '<div class="page">' + hero + modes + booksPromo + foot + '</div>';
+    return '<div class="page">' + hero + homePetCardHtml() + modes + booksPromo + foot + '</div>';
+  }
+
+  /* ----------------------------- 大肥鱼的小屋 ----------------------------- */
+
+  function petThemeVars(theme) {
+    const t = theme || petTheme();
+    return '--pet-a:' + t.bgA + ';--pet-b:' + t.bgB + ';--pet-accent:' + t.accent + ';--pet-scene-bg:' + t.sceneBg + ';';
+  }
+
+  function petMoodEmoji(id) {
+    return ({ hungry: '🍚', thirsty: '💧', lonely: '🫧', bored: '✨', happy: '🐟' })[id] || '🐟';
+  }
+
+  function petHomeAnimSrc() {
+    const id = petMood().id;
+    return 'assets/pet/home-' + (id === 'happy' || id === 'hungry' || id === 'thirsty' || id === 'lonely' || id === 'bored' ? id : 'happy') + '.webp';
+  }
+
+  function petStageInnerHtml(forHome) {
+    if (forHome) {
+      return '<img class="pet-poster pet-poster--home" src="' + petHomeAnimSrc() + '" alt="" draggable="false" decoding="async">';
+    }
+    return '<img class="pet-poster" src="assets/pet/poster.png" alt="" draggable="false" decoding="async">' +
+      '<div class="pet-scene-loading" aria-hidden="true"><i></i><span>大肥鱼正在从小屋探出头来…</span></div>';
+  }
+
+  function petMoodSummaryHtml() {
+    const mood = petMood();
+    return '<span class="pet-mood-emoji" aria-hidden="true">' + petMoodEmoji(mood.id) + '</span>' +
+      '<div><strong>' + escapeHtml(mood.label) + '</strong><p>' + escapeHtml(mood.message) + '</p></div>';
+  }
+
+  function petMetersHtml() {
+    const p = state.pet;
+    const rows = [
+      { key: 'satiety', label: '饱食', value: p.satiety, tint: 'orange' },
+      { key: 'hydration', label: '水分', value: p.hydration, tint: 'blue' },
+      { key: 'bond', label: '好感', value: p.bond, tint: 'pink' }
+    ];
+    return '<div class="pet-meters" aria-label="大肥鱼当前状态">' + rows.map(function (row) {
+      const value = Math.round(Number(row.value) || 0);
+      const low = row.key === 'bond' ? value < 30 : value < 25;
+      return '<div class="pet-meter pet-meter--' + row.tint + (low ? ' is-low' : '') + '">' +
+        '<div class="pet-meter-head"><span>' + row.label + '</span><b>' + value + '<small>/100</small></b></div>' +
+        '<div class="pet-meter-track"><i style="width:' + Math.max(0, Math.min(100, value)) + '%"></i></div>' +
+      '</div>';
+    }).join('') + '</div>';
+  }
+
+  function petQuickItems(compact) {
+    const owned = PET.ITEMS.filter((item) => (Number(state.pet.inventory[item.id]) || 0) > 0);
+    if (compact) {
+      const picks = [];
+      const food = owned.find((item) => item.id === 'rice') || owned.find((item) => item.category === 'food');
+      const drink = owned.find((item) => item.id === 'water') || owned.find((item) => item.category === 'drink');
+      if (food) picks.push(food);
+      if (drink) picks.push(drink);
+      return picks;
+    }
+    const priority = ['rice', 'onigiri', 'egg', 'water', 'milk', 'seashell', 'ball'];
+    return owned.slice().sort(function (a, b) {
+      const ai = priority.indexOf(a.id);
+      const bi = priority.indexOf(b.id);
+      return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+    }).slice(0, 8);
+  }
+
+  function petCareActionsHtml(compact) {
+    const items = petQuickItems(compact);
+    let html = items.map(function (item) {
+      const qty = Math.floor(Number(state.pet.inventory[item.id]) || 0);
+      return '<button type="button" class="pet-quick-btn" data-action="pet-use" data-item="' + item.id + '" title="' + escapeAttr(item.name) + '">' +
+        '<span aria-hidden="true">' + item.emoji + '</span> ' + escapeHtml(item.name) + ' <small>×' + qty + '</small></button>';
+    }).join('');
+    if (!items.length) {
+      html += '<button type="button" class="pet-quick-btn pet-quick-btn--shop" data-action="pet-tab" data-tab="shop">🛍️ 去小卖部补给</button>';
+    } else if (compact) {
+      html += '<button type="button" class="pet-quick-btn" data-action="pet-tab" data-tab="shop">🛍️ 补货</button>';
+    }
+    const now = Date.now();
+    const petWait = Math.max(0, Math.ceil((15000 - (now - (Number(state.pet.lastPetAt) || 0))) / 1000));
+    const playWait = Math.max(0, Math.ceil((45000 - (now - (Number(state.pet.lastPlayAt) || 0))) / 1000));
+    html += '<button type="button" class="pet-quick-btn pet-quick-btn--touch" data-action="pet-pet"' + (petWait > 0 ? ' disabled' : '') + '>' +
+      '<span aria-hidden="true">🤚</span> ' + (petWait > 0 ? '摸摸 ' + petWait + 's' : '摸摸它') + '</button>';
+    html += '<button type="button" class="pet-quick-btn pet-quick-btn--play" data-action="pet-play"' + (playWait > 0 ? ' disabled' : '') + '>' +
+      '<span aria-hidden="true">🎾</span> ' + (playWait > 0 ? '玩一会儿 ' + playWait + 's' : '陪它玩') + '</button>';
+    return '<div class="pet-quick-actions' + (compact ? ' pet-quick-actions--compact' : '') + '">' + html + '</div>';
+  }
+
+  function petItemEffectText(item) {
+    const parts = [];
+    if (item.satiety) parts.push('饱食 +' + item.satiety);
+    if (item.hydration) parts.push('水分 +' + item.hydration);
+    if (item.bond) parts.push('好感 +' + item.bond);
+    return parts.join(' · ');
+  }
+
+  function petShopHtml() {
+    const p = petProgressInfo();
+    const filter = ui.pet.filter || 'food';
+    const cats = [['food', '主食'], ['drink', '饮品'], ['gift', '礼物'], ['all', '全部']];
+    const items = PET.ITEMS.filter((item) => filter === 'all' || item.category === filter);
+    const cards = items.map(function (item) {
+      const unlocked = p.level >= item.unlockLevel;
+      const qty = Math.floor(Number(state.pet.inventory[item.id]) || 0);
+      const canBuy = unlocked && state.pet.coins >= item.price;
+      const button = !unlocked
+        ? '<button type="button" class="pet-btn pet-btn--buy" disabled>' + icon('lock', 'icon--sm') + ' Lv.' + item.unlockLevel + ' 解锁</button>'
+        : '<button type="button" class="pet-btn pet-btn--buy" data-action="pet-buy" data-item="' + item.id + '"' + (canBuy ? '' : ' disabled') + '>' +
+            (canBuy ? '买下' : '金币不足') + '</button>';
+      return '<article class="pet-item' + (unlocked ? '' : ' is-locked') + (item.favorite ? ' is-favorite' : '') + '">' +
+        '<div class="pet-item-main">' +
+          '<span class="pet-item-emoji" aria-hidden="true">' + item.emoji + '</span>' +
+          '<div class="pet-item-name"><h4>' + escapeHtml(item.name) + (item.favorite ? '<span class="pet-fav-tag">最爱</span>' : '') + '</h4>' +
+            '<small>' + escapeHtml(PET.CATEGORY_LABELS[item.category] || item.category) + ' · 库存 ' + qty + '</small></div>' +
+          '<span class="pet-item-price">' + icon('coin', 'icon--sm') + item.price + '</span>' +
+        '</div>' +
+        '<p class="pet-item-desc">' + escapeHtml(item.desc) + '</p>' +
+        '<div class="pet-item-foot"><span>' + escapeHtml(petItemEffectText(item)) + '</span>' + button + '</div>' +
+      '</article>';
+    }).join('');
+    return '<div class="pet-shop-head"><div><h3>填满大肥鱼的小饭桌</h3><p>主食、饮品和礼物会随着等级解锁；金币来自每一次升级。</p></div>' +
+      '<div class="pet-filter" role="group" aria-label="商品分类">' +
+        cats.map(([id, label]) => '<button type="button" class="pet-filter-btn' + (filter === id ? ' is-active' : '') + '" data-action="pet-filter" data-filter="' + id + '" aria-pressed="' + (filter === id ? 'true' : 'false') + '">' + label + '</button>').join('') +
+      '</div></div>' +
+      '<div class="pet-item-grid">' + cards + '</div>';
+  }
+
+  function petBackpackHtml() {
+    const owned = PET.ITEMS.filter((item) => (Number(state.pet.inventory[item.id]) || 0) > 0);
+    if (!owned.length) {
+      return '<div class="pet-empty"><span aria-hidden="true">🥣</span><h3>背包空空的</h3><p>小卖部里有热腾腾的大白饭，也有清泉水和小礼物。</p>' +
+        '<button type="button" class="pet-btn pet-btn--primary" data-action="pet-tab" data-tab="shop">去小卖部逛逛</button></div>';
+    }
+    return '<div class="pet-shop-head"><div><h3>照顾大肥鱼的小仓库</h3><p>喂食会补充饱食或水分，送礼会增加好感；每件物品都会用掉一份库存。</p></div></div>' +
+      '<div class="pet-item-grid">' + owned.map(function (item) {
+        const qty = Math.floor(Number(state.pet.inventory[item.id]) || 0);
+        return '<article class="pet-item' + (item.favorite ? ' is-favorite' : '') + '">' +
+          '<div class="pet-item-main"><span class="pet-item-emoji" aria-hidden="true">' + item.emoji + '</span>' +
+            '<div class="pet-item-name"><h4>' + escapeHtml(item.name) + (item.favorite ? '<span class="pet-fav-tag">最爱</span>' : '') + '</h4>' +
+              '<small>' + escapeHtml(PET.CATEGORY_LABELS[item.category] || item.category) + ' · 库存 ' + qty + '</small></div></div>' +
+          '<p class="pet-item-desc">' + escapeHtml(item.desc) + '</p>' +
+          '<div class="pet-item-foot"><span>' + escapeHtml(petItemEffectText(item)) + '</span>' +
+            '<button type="button" class="pet-btn pet-btn--use" data-action="pet-use" data-item="' + item.id + '">' + (item.category === 'gift' ? '送给它' : item.category === 'drink' ? '喂水' : '喂食') + '</button></div>' +
+        '</article>';
+      }).join('') + '</div>';
+  }
+
+  function petThemesHtml() {
+    const p = petProgressInfo();
+    return '<div class="pet-shop-head"><div><h3>给小屋换一种心情</h3><p>每次升级都会解锁新的房间主题。主题会影响小屋的光线、背景和摆放氛围。</p></div>' +
+      '<span class="pet-unlocked-count">已解锁 ' + PET.THEMES.filter((t) => p.level >= t.unlockLevel).length + ' / ' + PET.THEMES.length + '</span></div>' +
+      '<div class="pet-theme-grid">' + PET.THEMES.map(function (theme) {
+        const unlocked = p.level >= theme.unlockLevel;
+        const current = state.pet.theme === theme.id;
+        return '<article class="pet-theme' + (current ? ' is-current' : '') + (unlocked ? '' : ' is-locked') + '" style="--sw-a:' + theme.bgA + ';--sw-b:' + theme.bgB + ';--sw-accent:' + theme.accent + '">' +
+          '<div class="pet-theme-swatch"><i></i><i></i><i></i><span aria-hidden="true">' + (unlocked ? '🏡' : '🔒') + '</span></div>' +
+          '<div class="pet-theme-info"><h4>' + escapeHtml(theme.name) + '</h4><small>' + (unlocked ? (current ? '正在使用' : '已解锁') : 'Lv.' + theme.unlockLevel + ' 解锁') + '</small></div>' +
+          (unlocked
+            ? '<button type="button" class="pet-btn pet-btn--theme" data-action="pet-theme" data-theme="' + theme.id + '"' + (current ? ' disabled' : '') + '>' + (current ? '使用中' : '换上这个主题') + '</button>'
+            : '<button type="button" class="pet-btn pet-btn--theme" disabled>未解锁</button>') +
+        '</article>';
+      }).join('') + '</div>';
+  }
+
+  function petPanelHtml() {
+    const tabs = [['shop', '🛍️ 小卖部'], ['backpack', '🎒 背包'], ['themes', '🏡 房间主题']];
+    const tab = ['shop', 'backpack', 'themes'].indexOf(ui.pet.tab) >= 0 ? ui.pet.tab : 'shop';
+    const body = tab === 'backpack' ? petBackpackHtml() : tab === 'themes' ? petThemesHtml() : petShopHtml();
+    return '<div class="pet-tabs" role="tablist" aria-label="大肥鱼的小屋功能">' + tabs.map(function (entry) {
+      const active = tab === entry[0];
+      return '<button type="button" role="tab" class="pet-tab' + (active ? ' is-active' : '') + '" data-action="pet-tab" data-tab="' + entry[0] + '" aria-selected="' + (active ? 'true' : 'false') + '">' + entry[1] + '</button>';
+    }).join('') + '</div>' + '<div class="pet-panel-body" role="tabpanel">' + body + '</div>';
+  }
+
+  function petGrowthHtml() {
+    const p = petProgressInfo();
+    const percent = Math.max(0, Math.min(100, Math.round(p.percent)));
+    const next = p.maxed
+      ? '已经达到 Lv.60 · 词阶宗师，大肥鱼以你为傲。'
+      : '距离 Lv.' + (p.level + 1) + ' 还需要 ' + p.need + ' 个已掌握单词。';
+    const upcomingItems = PET.ITEMS.filter((item) => item.unlockLevel > p.level).sort((a, b) => a.unlockLevel - b.unlockLevel);
+    const upcomingThemes = PET.THEMES.filter((theme) => theme.unlockLevel > p.level).sort((a, b) => a.unlockLevel - b.unlockLevel);
+    const unlockLevels = [];
+    upcomingItems.concat(upcomingThemes).forEach(function (entry) {
+      if (unlockLevels.indexOf(entry.unlockLevel) < 0) unlockLevels.push(entry.unlockLevel);
+    });
+    unlockLevels.sort((a, b) => a - b);
+    const previewLevel = unlockLevels[0];
+    const preview = previewLevel
+      ? '<div class="pet-unlock-preview"><span>下个奖励档 · Lv.' + previewLevel + '</span><div>' +
+          upcomingItems.filter((item) => item.unlockLevel === previewLevel).slice(0, 3).map((item) => '<span class="pet-unlock-chip">' + item.emoji + ' ' + escapeHtml(item.name) + '</span>').join('') +
+          upcomingThemes.filter((theme) => theme.unlockLevel === previewLevel).slice(0, 2).map((theme) => '<span class="pet-unlock-chip">🏡 ' + escapeHtml(theme.name) + '</span>').join('') +
+        '</div></div>'
+      : '';
+    return '<div class="pet-growth-head"><div><span class="pet-growth-kicker">' + icon('fish', 'icon--sm') + ' 词阶成长</span>' +
+      '<h2>Lv.' + p.level + ' <small>' + escapeHtml(p.title) + '</small></h2></div>' +
+      '<div class="pet-growth-count"><strong>' + formatNumber(p.mastered) + '</strong><span>/ ' + formatNumber(p.total) + ' 个词已掌握</span></div></div>' +
+      '<div class="pet-growth-bar" role="progressbar" aria-label="大肥鱼等级进度" aria-valuemin="0" aria-valuemax="' + p.total + '" aria-valuenow="' + p.mastered + '">' +
+        '<i style="width:' + percent + '%"></i></div>' +
+      '<div class="pet-growth-foot"><span>' + escapeHtml(next) + '</span><span>' + (p.maxed ? '最高等级' : percent + '%') + '</span></div>' +
+      preview +
+      '<p class="pet-growth-note">等级由<b>全词库已掌握词数</b>决定，范围为四级与六级所有单词的总掌握量；答题经验只作为练习积分，不再限制最高等级。</p>';
+  }
+
+  function petStatusPanelHtml() {
+    return (petBootReport ? '<p class="pet-welcome-note">' + escapeHtml(petBootReport) + '</p>' : '') +
+      petMetersHtml() +
+      '<p class="pet-care-tip">' + icon('info', 'icon--sm') + ' 离线时饱食、水分会慢慢下降；长期低于 15 还会悄悄扣好感。喂点东西、陪它玩一会儿，它会开心的。</p>' +
+      petCareActionsHtml(false);
+  }
+
+  function homePetCardHtml() {
+    const theme = petTheme();
+    const p = petProgressInfo();
+    const mood = petMood();
+    return '<section class="home-pet" id="homePet" style="' + petThemeVars(theme) + '" aria-labelledby="homePetTitle">' +
+      '<div class="home-pet-copy">' +
+        '<span class="home-pet-kicker">' + icon('fish', 'icon--sm') + ' DAFEIYU · 大肥鱼的日常</span>' +
+        '<h2 id="homePetTitle">今天，大肥鱼也在小屋里等你。</h2>' +
+        '<div class="home-pet-mood" id="homePetMood">' + petMoodSummaryHtml() + '</div>' +
+        '<div class="home-pet-meters" id="homePetMeters">' + petMetersHtml() + '</div>' +
+        '<div class="home-pet-actions" id="homePetActions">' + petCareActionsHtml(true) +
+          '<a class="pet-enter-link" href="#/pet">进大肥鱼的小屋 ' + icon('arrowRight', 'icon--sm') + '</a></div>' +
+        (petBootReport ? '<p class="pet-welcome-note">' + escapeHtml(petBootReport) + '</p>' : '') +
+      '</div>' +
+      '<div class="home-pet-room">' +
+        '<div id="homePetStage" class="pet-stage pet-stage--home" role="img" aria-label="' + escapeAttr('大肥鱼在小屋里，当前状态：' + mood.label) + '">' + petStageInnerHtml(true) + '</div>' +
+        '<span class="pet-room-tag" id="homePetMoodPill"><span aria-hidden="true">' + petMoodEmoji(mood.id) + '</span> ' + escapeHtml(mood.label) + ' · Lv.' + p.level + '</span>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function petPageHtml() {
+    const theme = petTheme();
+    const p = petProgressInfo();
+    const mood = petMood();
+    return '<div class="page pet-page" id="petPage" data-theme="' + theme.id + '" style="' + petThemeVars(theme) + '">' +
+      '<div class="page-head pet-head"><div><p class="eyebrow">DAFEIYU\'S COTTAGE</p><h1 class="page-title">大肥鱼的小屋</h1>' +
+        '<p class="page-sub">每学会一个单词，大肥鱼就长大一点。登录时先看看它饿不饿、渴不渴，再来小屋里陪它玩一会儿。</p></div>' +
+        '<div class="pet-head-badges"><span class="pet-level-chip">' + icon('star', 'icon--sm') + ' Lv.' + p.level + ' · ' + escapeHtml(p.title) + '</span>' +
+        '<span class="pet-coin-chip">' + icon('coin', 'icon--sm') + '<b>' + formatNumber(state.pet.coins) + '</b> 金币</span></div></div>' +
+      '<section class="pet-room-card" aria-label="大肥鱼的小屋与照护">' +
+        '<div class="pet-room-view">' +
+          '<div id="petStage" class="pet-stage pet-stage--room" role="img" aria-label="' + escapeAttr('大肥鱼在小屋里，当前状态：' + mood.label) + '">' + petStageInnerHtml() + '</div>' +
+          '<div class="pet-room-overlay"><span class="pet-mood-pill" id="petMoodPill"><span aria-hidden="true">' + petMoodEmoji(mood.id) + '</span> ' + escapeHtml(mood.label) + '</span>' +
+          '<span class="pet-room-hint">拖动旋转 · 滚轮缩放</span></div>' +
+        '</div>' +
+        '<aside class="pet-care-card"><span class="pet-card-kicker">TODAY\'S CARE</span><h2>今天也要好好照顾它</h2>' +
+          '<div id="petStatusPanel" class="pet-status-panel">' + petStatusPanelHtml() + '</div>' +
+        '</aside>' +
+      '</section>' +
+      '<section class="pet-growth-card" id="petGrowthCard">' + petGrowthHtml() + '</section>' +
+      '<section class="pet-panel" id="petPanel" aria-label="小卖部、背包与房间主题">' + petPanelHtml() + '</section>' +
+      '<p class="pet-footnote">成长、金币、物品与主题都保存在这台设备。3D 模型来自 <a href="https://github.com/PekolandBBQ/Deepseek-Dafeiyu-Chibi-3D-Model" target="_blank" rel="noopener">Deepseek-Dafeiyu-Chibi-3D-Model</a>，模型许可见项目 NOTICE。</p>' +
+    '</div>';
+  }
+
+  function loadPetSceneScript() {
+    if (window.CIJIE_PET_STAGE) return Promise.resolve();
+    if (petSceneScriptPromise) return petSceneScriptPromise;
+    petSceneScriptPromise = new Promise(function (resolve, reject) {
+      const script = document.createElement('script');
+      script.src = 'assets/pet-scene.bundle.js?v=' + SITE_VERSION;
+      script.async = true;
+      script.onload = function () {
+        if (window.CIJIE_PET_STAGE) resolve();
+        else { petSceneScriptPromise = null; reject(new Error('3D 场景桥接未就绪')); }
+      };
+      script.onerror = function () { petSceneScriptPromise = null; reject(new Error('3D 场景脚本加载失败')); };
+      document.head.appendChild(script);
+    });
+    return petSceneScriptPromise;
+  }
+
+  function releasePetScene() {
+    if (window.CIJIE_PET_STAGE && typeof window.CIJIE_PET_STAGE.release === 'function') {
+      try { window.CIJIE_PET_STAGE.release(); } catch (err) { /* ignore scene disposal errors */ }
+    }
+    $$('.pet-stage', $('#main')).forEach(function (stage) {
+      if (stage.__petView) stage.__petView = null;
+    });
+  }
+
+  function mountPetScene(stage, compact) {
+    if (!stage) return;
+    if (location.protocol === 'file:') {
+      stage.classList.add('is-fallback');
+      return;
+    }
+    const token = {};
+    stage.__petToken = token;
+    const options = { compact: !!compact, mood: petMood().id, theme: state.pet.theme, gifts: petGiftEmojis() };
+    loadPetSceneScript().then(function () {
+      if (stage.__petToken !== token || !stage.isConnected) return null;
+      return window.CIJIE_PET_STAGE.mount(stage, options);
+    }).then(function (view) {
+      if (view && stage.__petToken === token) stage.__petView = view;
+    }).catch(function () {
+      stage.classList.add('is-fallback');
+      stage.__petToken = null;
+    });
+  }
+
+  function petStageView(selector) {
+    const stage = $(selector);
+    return stage && stage.__petView ? stage.__petView : null;
+  }
+
+  function refreshPetUi(options) {
+    const opts = options || {};
+    const theme = petTheme();
+    const page = $('#petPage');
+    if (page) {
+      page.setAttribute('style', petThemeVars(theme));
+      page.setAttribute('data-theme', theme.id);
+      if (opts.themeChanged) {
+        const view = petStageView('#petStage');
+        if (view) view.setTheme(theme);
+      }
+      const pill = $('#petMoodPill');
+      if (pill) {
+        const mood = petMood();
+        pill.innerHTML = '<span aria-hidden="true">' + petMoodEmoji(mood.id) + '</span> ' + escapeHtml(mood.label);
+      }
+      const badge = $('.pet-head-badges', page);
+      if (badge) {
+        const p = petProgressInfo();
+        badge.innerHTML = '<span class="pet-level-chip">' + icon('star', 'icon--sm') + ' Lv.' + p.level + ' · ' + escapeHtml(p.title) + '</span>' +
+          '<span class="pet-coin-chip">' + icon('coin', 'icon--sm') + '<b>' + formatNumber(state.pet.coins) + '</b> 金币</span>';
+      }
+      const status = $('#petStatusPanel');
+      if (status) status.innerHTML = petStatusPanelHtml();
+      const growth = $('#petGrowthCard');
+      if (growth) growth.innerHTML = petGrowthHtml();
+      if (opts.panel !== false) {
+        const panel = $('#petPanel');
+        if (panel) panel.innerHTML = petPanelHtml();
+      }
+      const view = petStageView('#petStage');
+      if (view) {
+        view.setGifts(petGiftEmojis());
+        if (!opts.themeChanged) view.mood = petMood().id;
+        if (opts.reaction) view.playReaction(opts.reaction);
+        else if (opts.themeChanged) view.playReaction('look');
+      }
+    }
+    const home = $('#homePet');
+    if (home) {
+      home.setAttribute('style', petThemeVars(theme));
+      const moodBox = $('#homePetMood');
+      if (moodBox) moodBox.innerHTML = petMoodSummaryHtml();
+      const meters = $('#homePetMeters');
+      if (meters) meters.innerHTML = petMetersHtml();
+      const actions = $('#homePetActions');
+      if (actions) actions.innerHTML = petCareActionsHtml(true) + '<a class="pet-enter-link" href="#/pet">进大肥鱼的小屋 ' + icon('arrowRight', 'icon--sm') + '</a>';
+      const moodPill = $('#homePetMoodPill');
+      if (moodPill) {
+        const mood = petMood();
+        moodPill.innerHTML = '<span aria-hidden="true">' + petMoodEmoji(mood.id) + '</span> ' + escapeHtml(mood.label) + ' · Lv.' + petProgressInfo().level;
+      }
+      const stage = $('#homePetStage');
+      if (stage) {
+        stage.setAttribute('aria-label', '大肥鱼在小屋里，当前状态：' + petMood().label);
+        const homeArt = $('.pet-poster--home', stage);
+        const nextArt = petHomeAnimSrc();
+        if (homeArt && homeArt.getAttribute('src') !== nextArt) homeArt.setAttribute('src', nextArt);
+        const view = stage.__petView;
+        if (view) {
+          view.setGifts(petGiftEmojis());
+          view.mood = petMood().id;
+          if (opts.reaction) view.playReaction(opts.reaction);
+        }
+      }
+    }
+    schedulePetUiRefresh();
+  }
+
+  function schedulePetUiRefresh() {
+    window.clearTimeout(petUiRefreshTimer);
+    if (ui.route !== 'pet' && ui.route !== 'home') return;
+    const now = Date.now();
+    const petWait = Math.max(0, 15000 - (now - (Number(state.pet.lastPetAt) || 0)));
+    const playWait = Math.max(0, 45000 - (now - (Number(state.pet.lastPlayAt) || 0)));
+    const waits = [petWait, playWait].filter((ms) => ms > 0);
+    if (!waits.length) return;
+    petUiRefreshTimer = window.setTimeout(function () {
+      if (document.hidden) return;
+      tickPet({ persist: true });
+      refreshPetUi({ panel: ui.route === 'pet' && ui.pet.tab === 'backpack' });
+    }, Math.min.apply(null, waits) + 120);
   }
 
   function practicePageHtml() {
@@ -1086,13 +1557,14 @@
               '<span><i style="background:#d8f36c"></i>已收藏 <b>' + formatNumber(counts.favorite) + '</b></span>' +
             '</div>' +
           '</section>' +
-          '<aside class="xp-card" aria-label="经验等级">' +
-            '<div class="xp-label">' + icon('sparkles', 'icon--sm') + ' 经验等级</div>' +
+          '<aside class="xp-card" aria-label="大肥鱼成长等级">' +
+            '<div class="xp-label">' + icon('fish', 'icon--sm') + ' 大肥鱼成长等级</div>' +
             '<div class="xp-total">Lv.' + xp.level + ' <small>' + xp.name + '</small></div>' +
-            '<div class="xp-level">累计 ' + state.xp + ' XP · 答对 +4 / 答错 −3 · 新词首答 +2 · 到期复习答对 +2（累计不低于 0）</div>' +
+            '<div class="xp-level">全词库已掌握 <b>' + formatNumber(xp.inLevel) + ' / ' + formatNumber(xp.total) + '</b> 词 · 大肥鱼现在' + escapeHtml(petMood().short) + ' · 练习经验累计 ' + formatNumber(state.xp) + ' XP</div>' +
             '<div class="xp-bar"><div class="xp-bar-track"><div class="xp-bar-fill" style="width:' + xp.percent + '%"></div></div>' +
-              '<div class="xp-bar-note"><span>本级 ' + xp.inLevel + ' / ' + XP_PER_LEVEL + ' XP</span><span>距下一级还差 ' + xp.need + ' XP</span></div>' +
+              '<div class="xp-bar-note"><span>' + (xp.maxed ? '已达到最高等级 Lv.60' : '下一级 Lv.' + (xp.level + 1) + ' · 需要 ' + formatNumber(xp.threshold) + ' 词') + '</span><span>' + (xp.maxed ? '词阶宗师' : '还差 ' + formatNumber(xp.need) + ' 词') + '</span></div>' +
             '</div>' +
+            '<div class="xp-rules">答题奖励经验：答对 +4 / 答错 −3 · 新词首答 +2 · 到期复习答对 +2（累计不低于 0）。经验只作练习积分，等级由已掌握词数决定。</div>' +
           '</aside>' +
         '</div>' +
         '<div class="metric-grid">' +
@@ -1322,7 +1794,7 @@
             '<div class="lan-status" id="lanStatus"><i></i><span>' + (publicHost ? '公网静态站点在线 · 可在手机或其他电脑打开' : '本机服务：检测中…') + '</span></div>' +
           '</div>' +
           '<div class="settings-group">' +
-        '<div class="settings-about"><span>词阶 CET4·6 <b>v1.5</b></span><span>共 <b>' + formatNumber(WORDS.length) + '</b> 词</span><span>数据源 <b>exam-data/CETVocabulary</b></span><span>许可 <b>CC BY-NC-SA 4.0</b></span></div>' +
+        '<div class="settings-about"><span>词阶 CET4·6 <b>v' + SITE_VERSION + '</b></span><span>共 <b>' + formatNumber(WORDS.length) + '</b> 词</span><span>数据源 <b>exam-data/CETVocabulary</b></span><span>许可 <b>CC BY-NC-SA 4.0</b></span></div>' +
           '</div>' +
           (active ? '' : '') +
         '</div>' +
@@ -1818,7 +2290,7 @@
     const applied = state.xp - beforeXp;
     day.xp = Math.max(0, (Number(day.xp) || 0) + applied);
     modeStat.xp = Math.max(0, (Number(modeStat.xp) || 0) + applied);
-    saveState();
+    tickPet({ announce: true });
     return { xp: applied, xpDelta: xpDelta, wasNew: wasNew, wasDue: wasDue };
   }
 
@@ -2534,7 +3006,7 @@
     return fallback || WORD_BY_TEXT.get(key) || null;
   }
 
-  const READER_GLOSSARY_URL = 'data/audiobooks-glossary.js?v=1.5';
+  const READER_GLOSSARY_URL = 'data/audiobooks-glossary.js?v=1.6';
   let readerGlossaryPromise = null;
   let readerLookupSeq = 0;
   const READER_IRREGULAR = {
@@ -3459,6 +3931,7 @@
   function renderCurrentRoute() {
     const main = $('#main');
     if (!main) return;
+    releasePetScene();
     if (ui.route === 'reader') {
       if (!hasBookForRoute(activeBookId())) {
         releaseReaderPlayer();
@@ -3491,9 +3964,14 @@
         break;
       case 'practice': main.innerHTML = practicePageHtml(); break;
       case 'mistakes': main.innerHTML = mistakesPageHtml(); break;
+      case 'pet': main.innerHTML = petPageHtml(); break;
       case 'stats': main.innerHTML = statsPageHtml(); break;
       case 'session': renderSession(); break;
       default: main.innerHTML = homePageHtml();
+    }
+    if (ui.route === 'pet') {
+      const stage = $('#petStage');
+      if (stage) mountPetScene(stage, false);
     }
   }
 
@@ -3618,6 +4096,19 @@
     showToast(entry.favorite ? '已加入收藏' : '已取消收藏', 'star');
   }
 
+  function petHandleQuickUse(itemId) {
+    tickPet({ persist: false, announce: false });
+    const result = PET.useItem(state.pet, itemId, Date.now());
+    if (!result.ok) {
+      showToast(result.reason === 'empty' ? '这份口粮已经用完啦，去小卖部补一点吧。' : '暂时没办法使用这件物品。', 'info');
+      return;
+    }
+    saveState();
+    const reaction = result.category === 'food' ? 'feed' : result.category === 'drink' ? 'drink' : 'gift';
+    refreshPetUi({ reaction: reaction, panel: true });
+    showToast(result.message, result.favorite ? 'star' : 'heart', 3200);
+  }
+
   function handleAction(action, el, event) {
     const rawId = el.dataset.id;
     const id = rawId != null ? Number(rawId) : null;
@@ -3634,6 +4125,75 @@
         const opts = {};
         if (rawId != null) opts.ids = [Number(rawId)];
         startSession(mode, opts);
+        break;
+      }
+      case 'pet-tab': {
+        const tab = el.dataset.tab;
+        if (['shop', 'backpack', 'themes'].indexOf(tab) < 0) break;
+        ui.pet.tab = tab;
+        if (ui.route !== 'pet') navigate('pet');
+        else refreshPetUi({ panel: true });
+        break;
+      }
+      case 'pet-filter': {
+        const filter = el.dataset.filter;
+        if (['food', 'drink', 'gift', 'all'].indexOf(filter) < 0) break;
+        ui.pet.filter = filter;
+        refreshPetUi({ panel: true });
+        break;
+      }
+      case 'pet-buy': {
+        const item = PET.ITEM_BY_ID.get(el.dataset.item);
+        if (!item) break;
+        const res = PET.buyItem(state.pet, item.id, petProgressInfo().level);
+        if (!res.ok) {
+          showToast(res.reason === 'poor' ? '金币还不够，再多掌握几个单词吧。' : '这个物品还没有解锁。', 'info');
+          break;
+        }
+        saveState();
+        refreshPetUi({ panel: true, reaction: 'buy' });
+        showToast(item.emoji + ' ' + item.name + ' 已放进背包', 'check');
+        break;
+      }
+      case 'pet-use': {
+        petHandleQuickUse(el.dataset.item);
+        break;
+      }
+      case 'pet-pet': {
+        tickPet({ persist: false, announce: false });
+        const res = PET.petPet(state.pet, Date.now());
+        if (!res.ok) {
+          showToast(res.reason === 'cooldown' ? '它还在回味刚才的摸摸，再等 ' + res.waitSeconds + ' 秒吧。' : (res.message || '先喂它吃点东西吧。'), 'info');
+          break;
+        }
+        saveState();
+        refreshPetUi({ reaction: 'pet', panel: true });
+        showToast(res.message, 'heart', 3000);
+        break;
+      }
+      case 'pet-play': {
+        tickPet({ persist: false, announce: false });
+        const res = PET.playWithPet(state.pet, Date.now());
+        if (!res.ok) {
+          showToast(res.reason === 'cooldown' ? '它刚玩累了，再等 ' + res.waitSeconds + ' 秒又能一起玩。' : (res.message || '先喂它吃点东西吧。'), 'info');
+          break;
+        }
+        saveState();
+        refreshPetUi({ reaction: 'play', panel: true });
+        showToast(res.message, 'heart', 3000);
+        break;
+      }
+      case 'pet-theme': {
+        const themeId = el.dataset.theme;
+        const res = PET.setTheme(state.pet, themeId, petProgressInfo().level);
+        if (!res.ok) {
+          showToast(res.reason === 'locked' ? '这个主题要 Lv.' + res.theme.unlockLevel + ' 才能解锁。' : '还没有这个主题。', 'info');
+          break;
+        }
+        saveState();
+        ui.pet.tab = 'themes';
+        refreshPetUi({ panel: true, themeChanged: true });
+        showToast('小屋换上了「' + res.theme.name + '」主题', 'sparkles', 2800);
         break;
       }
       case 'retry-session': {
@@ -3948,6 +4508,16 @@
   });
 
   window.addEventListener('hashchange', handleRouteChange);
+  window.addEventListener('focus', function () {
+    if (document.hidden) return;
+    tickPet({ announce: true });
+    if (ui.route === 'pet' || ui.route === 'home') refreshPetUi({ panel: false });
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) return;
+    tickPet({ announce: true });
+    if (ui.route === 'pet' || ui.route === 'home') refreshPetUi({ panel: false });
+  });
 
   function initApp() {
     if (!WORDS.length) {
@@ -3964,6 +4534,7 @@
     } else {
       ui.route = initial;
     }
+    tickPet({ boot: true, announce: true, persist: true });
     renderChrome();
     renderCurrentRoute();
   }
