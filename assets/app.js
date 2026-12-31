@@ -12,8 +12,16 @@
     totals[key]++;
     return totals;
   }, { cet4: 0, cet6: 0 });
-  const BOOKS = Array.isArray(window.CIJIE_BOOKS) ? window.CIJIE_BOOKS : [];
-  const BOOK_BY_ID = new Map(BOOKS.map((book) => [book.id, book]));
+  /* 首页只读取轻量索引；完整有声书（章节、译文、角色、测验）进入有声书/阅读器时再加载。 */
+  const BOOK_INDEX = window.CIJIE_BOOK_INDEX && typeof window.CIJIE_BOOK_INDEX === 'object' && Array.isArray(window.CIJIE_BOOK_INDEX.books)
+    ? window.CIJIE_BOOK_INDEX.books
+    : [];
+  const BOOK_INDEX_BY_ID = new Map(BOOK_INDEX.map((book) => [book.id, book]));
+  const AUDIOBOOKS_FULL_URL = 'data/audiobooks.js?v=1.4';
+  let BOOKS = [];
+  let BOOK_BY_ID = new Map();
+  let booksLoadState = 'idle';
+  let booksLoadPromise = null;
   const WORD_BY_TEXT = new Map();
   WORDS.forEach((word) => {
     const key = String(word.w || '').toLowerCase();
@@ -223,7 +231,30 @@
     };
   }
 
-  function normalizeState(raw) {
+  function normalizeBooksProgress(rawBooks, catalog) {
+    const out = {};
+    if (!rawBooks || typeof rawBooks !== 'object' || !Array.isArray(catalog)) return out;
+    for (const book of catalog) {
+      const saved = rawBooks[book.id];
+      if (!saved || typeof saved !== 'object') continue;
+      const lineIds = new Set(Array.isArray(book.lines) ? book.lines.map((line) => line.id) : (Array.isArray(book.lineIds) ? book.lineIds : []));
+      const lineCount = Array.isArray(book.lines) ? book.lines.length : clampInt(book.lineCount, 0, 100000, lineIds.size);
+      const quizCount = Array.isArray(book.quiz) ? book.quiz.length : clampInt(book.quizCount, 0, 1000, 0);
+      const completed = Array.isArray(saved.completed)
+        ? Array.from(new Set(saved.completed.filter((lineId) => lineIds.has(lineId))))
+        : [];
+      const row = {
+        lastLine: clampInt(saved.lastLine, 0, Math.max(0, lineCount - 1), 0),
+        completed: completed,
+        quizBest: clampInt(saved.quizBest, 0, quizCount, 0),
+        quizPassed: saved.quizPassed === true
+      };
+      if (row.lastLine > 0 || row.completed.length > 0 || row.quizBest > 0 || row.quizPassed) out[book.id] = row;
+    }
+    return out;
+  }
+
+  function normalizeState(raw, catalog) {
     const out = defaultProfile();
     if (!raw || typeof raw !== 'object') return out;
     out.xp = clampInt(raw.xp, 0, 100000000, 0);
@@ -293,24 +324,7 @@
         if (row.sessions > 0 || row.answered > 0) out.modeStats[mode] = row;
       }
     }
-    out.books = {};
-    if (raw.books && typeof raw.books === 'object') {
-      for (const book of BOOKS) {
-        const saved = raw.books[book.id];
-        if (!saved || typeof saved !== 'object') continue;
-        const lineIds = new Set(book.lines.map((line) => line.id));
-        const completed = Array.isArray(saved.completed)
-          ? Array.from(new Set(saved.completed.filter((lineId) => lineIds.has(lineId))))
-          : [];
-        const row = {
-          lastLine: clampInt(saved.lastLine, 0, Math.max(0, book.lines.length - 1), 0),
-          completed: completed,
-          quizBest: clampInt(saved.quizBest, 0, book.quiz.length, 0),
-          quizPassed: saved.quizPassed === true
-        };
-        if (row.lastLine > 0 || row.completed.length > 0 || row.quizBest > 0 || row.quizPassed) out.books[book.id] = row;
-      }
-    }
+    out.books = normalizeBooksProgress(raw.books, Array.isArray(catalog) ? catalog : (BOOKS.length ? BOOKS : BOOK_INDEX));
     return out;
   }
 
@@ -714,7 +728,7 @@
         '<div class="mode-grid">' + PRACTICE_IDS.map((id) => modeCardHtml(id, counts)).join('') + '</div>' +
       '</section>';
 
-    const levelBooks = BOOKS.filter((book) => level === 'all' || book.level === level);
+    const levelBooks = BOOK_INDEX.filter((book) => level === 'all' || book.level === level);
     const booksPromo = levelBooks.length
       ? '<section class="home-books" aria-labelledby="homeBooksTitle">' +
           '<div class="home-books-copy">' +
@@ -1240,7 +1254,7 @@
             '<div class="lan-status" id="lanStatus"><i></i><span>' + (publicHost ? '公网静态站点在线 · 可在手机或其他电脑打开' : '本机服务：检测中…') + '</span></div>' +
           '</div>' +
           '<div class="settings-group">' +
-            '<div class="settings-about"><span>词阶 CET4·6 <b>v1.3</b></span><span>共 <b>' + formatNumber(WORDS.length) + '</b> 词</span><span>数据源 <b>exam-data/CETVocabulary</b></span><span>许可 <b>CC BY-NC-SA 4.0</b></span></div>' +
+            '<div class="settings-about"><span>词阶 CET4·6 <b>v1.4</b></span><span>共 <b>' + formatNumber(WORDS.length) + '</b> 词</span><span>数据源 <b>exam-data/CETVocabulary</b></span><span>许可 <b>CC BY-NC-SA 4.0</b></span></div>' +
           '</div>' +
           (active ? '' : '') +
         '</div>' +
@@ -2279,6 +2293,80 @@
 
   /* ----------------------------- Audiobooks ----------------------------- */
 
+  function hasBookForRoute(bookId) {
+    return BOOK_BY_ID.has(bookId) || (booksLoadState !== 'ready' && BOOK_INDEX_BY_ID.has(bookId));
+  }
+
+  function adoptFullBooks(rawBooks) {
+    if (!Array.isArray(rawBooks) || !rawBooks.length) return false;
+    BOOKS = rawBooks;
+    BOOK_BY_ID = new Map(BOOKS.map((book) => [book.id, book]));
+    booksLoadState = 'ready';
+    booksLoadPromise = null;
+    state.books = normalizeBooksProgress(state.books, BOOKS);
+    return true;
+  }
+
+  function loadAllBooks() {
+    if (booksLoadState === 'ready' && BOOKS.length) return Promise.resolve(true);
+    if (booksLoadPromise) return booksLoadPromise;
+    if (Array.isArray(window.CIJIE_BOOKS) && window.CIJIE_BOOKS.length) {
+      adoptFullBooks(window.CIJIE_BOOKS);
+      return Promise.resolve(true);
+    }
+    booksLoadState = 'loading';
+    booksLoadPromise = new Promise(function (resolve) {
+      let settled = false;
+      function finish(ok) {
+        if (settled) return;
+        settled = true;
+        if (!ok) booksLoadState = 'error';
+        booksLoadPromise = null;
+        resolve(ok);
+      }
+      const script = document.createElement('script');
+      script.src = AUDIOBOOKS_FULL_URL;
+      script.async = true;
+      script.dataset.audiobooksLoader = 'true';
+      script.onload = function () {
+        if (script.parentNode) script.parentNode.removeChild(script);
+        finish(adoptFullBooks(window.CIJIE_BOOKS));
+      };
+      script.onerror = function () {
+        if (script.parentNode) script.parentNode.removeChild(script);
+        finish(false);
+      };
+      document.head.appendChild(script);
+    });
+    return booksLoadPromise;
+  }
+
+  function booksStateHtml(route) {
+    if (booksLoadState === 'error') {
+      return '<div class="empty books-state" role="alert"><h3>有声书暂时没有加载出来</h3>' +
+        '<p>首页和背词功能不受影响。请检查网络后再试一次。</p>' +
+        '<button type="button" class="btn btn--primary" data-action="retry-books">重新加载有声书' + icon('refresh', 'icon--sm') + '</button></div>';
+    }
+    return '<div class="empty books-state" role="status" aria-live="polite"><h3>' +
+      (route === 'reader' ? '正在打开这本有声书…' : '正在打开有声书架…') +
+      '</h3><p>正在加载完整故事、角色朗读与语境验收，请稍候。</p></div>';
+  }
+
+  function loadBooksForCurrentRoute() {
+    loadAllBooks().then(function () {
+      if (ui.route !== 'audiobooks' && ui.route !== 'reader') return;
+      renderChrome();
+      renderCurrentRoute();
+    });
+  }
+
+  function retryBooksLoad() {
+    if (booksLoadState === 'loading' || booksLoadState === 'ready') return;
+    booksLoadState = 'idle';
+    booksLoadPromise = null;
+    renderCurrentRoute();
+  }
+
   const READER_RATES = [0.8, 1, 1.2];
   const BOOK_COVER_ART = {
     seaside: '<svg viewBox="0 0 220 170" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="158" cy="42" r="20"/><path d="M150 13v9M150 62v9M129 42h9M178 42h9M137 21l7 7M172 56l7 7M179 21l-7 7M144 56l-7 7"/><path d="M20 122c16-10 32-10 48 0s32 10 48 0 32-10 48 0 20 10 36 0"/><path d="M30 139c14-7 28-7 42 0s28 7 42 0 28-7 42 0 18 7 30 0" opacity=".55"/><path d="M50 109c-11-3-17-11-16-21 8 3 14 10 16 21z"/><path d="M56 107h36v16h-8v10h-8v-10H70v10h-8v-10h-6z"/><path d="M92 101c1-6 6-10 13-10 7 0 12 4 14 9l10 3-2 8h-12c-2 5-7 8-13 8H92z"/><path d="M105 100c1-2 3-2 4 0"/></svg>',
@@ -3128,7 +3216,7 @@
     const main = $('#main');
     if (!main) return;
     if (ui.route === 'reader') {
-      if (!BOOK_BY_ID.has(activeBookId())) {
+      if (!hasBookForRoute(activeBookId())) {
         releaseReaderPlayer();
         document.body.classList.remove('is-reader');
         location.replace('#/audiobooks');
@@ -3138,6 +3226,11 @@
     } else {
       document.body.classList.remove('is-reader');
       releaseReaderPlayer();
+    }
+    if ((ui.route === 'audiobooks' || ui.route === 'reader') && booksLoadState !== 'ready') {
+      main.innerHTML = '<div class="page ab-page">' + booksStateHtml(ui.route) + '</div>';
+      if (booksLoadState === 'idle') loadBooksForCurrentRoute();
+      return;
     }
     switch (ui.route) {
       case 'home': main.innerHTML = homePageHtml(); break;
@@ -3352,6 +3445,7 @@
         state.settings.level = level;
         ui.library.page = 1;
         saveState();
+        renderChrome();
         renderCurrentRoute();
         repaintSettings('[data-action="set-level-seg"][data-level="' + level + '"]');
         break;
@@ -3488,6 +3582,7 @@
         break;
       }
       case 'copy-lan': copyLanUrl(); break;
+      case 'retry-books': retryBooksLoad(); break;
       default: break;
     }
   }
@@ -3622,7 +3717,7 @@
     if (initial === 'session') {
       try { history.replaceState(null, '', '#/home'); } catch (err) { location.hash = '#/home'; }
       ui.route = 'home';
-    } else if (initial === 'reader' && !BOOK_BY_ID.has(activeBookId())) {
+    } else if (initial === 'reader' && !hasBookForRoute(activeBookId())) {
       try { history.replaceState(null, '', '#/audiobooks'); } catch (err) { location.hash = '#/audiobooks'; }
       ui.route = 'audiobooks';
     } else {
