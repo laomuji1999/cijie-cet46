@@ -43,7 +43,7 @@ reports/lighthouse/        本地 Lighthouse HTML/JSON 报告（不发布）
 
 ## 开发与测试
 
-要求 Node.js 20+、pnpm 11；Lighthouse 需要 Node.js 22.19+。
+要求 Node.js 20+、pnpm 10；Lighthouse 需要 Node.js 22.19+。
 
 ```bash
 pnpm install

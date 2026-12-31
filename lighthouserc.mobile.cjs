@@ -1,4 +1,6 @@
 const URL = 'http://127.0.0.1:4179/';
+// GitHub 的 Ubuntu runner 不允许 Chrome 使用默认沙箱，仅 Linux 上关闭沙箱。
+const chromeFlags = process.platform === 'linux' ? '--no-sandbox --disable-dev-shm-usage' : undefined;
 
 module.exports = {
   ci: {
@@ -11,7 +13,8 @@ module.exports = {
       settings: {
         formFactor: 'mobile',
         screenEmulation: { mobile: true, width: 390, height: 844, deviceScaleFactor: 3, disabled: false },
-        throttlingMethod: 'simulate'
+        throttlingMethod: 'simulate',
+        ...(chromeFlags ? { chromeFlags } : {})
       }
     },
     assert: {
