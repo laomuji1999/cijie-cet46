@@ -337,6 +337,7 @@ mark { background: linear-gradient(transparent 55%, rgba(216, 243, 108, 0.85) 55
 .pill--mastered { background: var(--green-soft); color: var(--green-dark); }
 .pill--favorite { background: var(--yellow-soft); color: #986d18; }
 .pill--wrong { background: var(--red-soft); color: #a23b34; }
+.pill--fragment { background: #fff0d7; color: #8a5a12; }
 .pill--solid-lime { background: var(--lime); color: var(--ink); }
 .pill--glass { background: rgba(255, 255, 255, 0.12); color: #fff; border: 1px solid rgba(255, 255, 255, 0.16); }
 
@@ -793,6 +794,8 @@ mark { background: linear-gradient(transparent 55%, rgba(216, 243, 108, 0.85) 55
 .license-note { padding: 14px 18px; border-radius: 16px; background: var(--surface-2); border: 1px solid var(--line); font-size: 11.5px; color: var(--muted); line-height: 1.7; }
 .license-note summary { cursor: pointer; font-weight: 700; color: var(--ink-2); }
 .license-note p { margin-top: 8px; }
+.license-note a { color: var(--green); font-weight: 650; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.license-note a:hover { color: var(--green-dark); }
 
 /* ----------------------------- Modal ----------------------------- */
 
@@ -838,11 +841,17 @@ mark { background: linear-gradient(transparent 55%, rgba(216, 243, 108, 0.85) 55
 .word-sheet-sound .icon { width: 22px; height: 22px; }
 .word-sheet-def { margin-top: 20px; }
 .sheet-label { display: flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 750; letter-spacing: 0.12em; color: var(--faint); margin-bottom: 6px; }
+.frag-inline { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; background: #fff0d7; color: #8a5a12; font-size: 9.5px; font-weight: 700; letter-spacing: 0.02em; vertical-align: middle; white-space: nowrap; }
 .word-sheet-def p { font-size: 18px; line-height: 1.6; font-weight: 650; color: var(--ink); }
 .sheet-example { margin-top: 16px; padding: 16px 18px; border-radius: 16px; background: var(--surface-2); border-left: 3px solid var(--lime-dark); }
 .sheet-example .en { font-family: var(--font-serif); font-size: 16px; line-height: 1.65; color: var(--ink); }
 .sheet-example .zh { margin-top: 5px; font-size: 13px; line-height: 1.7; color: var(--muted); }
 .sheet-example .src { display: block; margin-top: 8px; font-size: 10.5px; color: var(--faint); }
+.sheet-example .frag-note { display: flex; align-items: flex-start; gap: 5px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line-strong); font-size: 11px; color: var(--muted); line-height: 1.6; }
+.sheet-example .frag-note .icon { width: 13px; height: 13px; margin-top: 2px; flex: none; }
+.word-feedback-link { display: inline-flex; align-items: center; gap: 5px; margin-top: 12px; font-size: 11.5px; font-weight: 650; color: var(--green); text-decoration: underline; text-underline-offset: 2px; }
+.word-feedback-link:hover { color: var(--green-dark); }
+.word-feedback-link .icon { width: 13px; height: 13px; flex: none; }
 .word-sheet-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
 .word-sheet-status { font-size: 11.5px; color: var(--muted); }
 .sheet-actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -961,6 +970,8 @@ body.is-session .main { padding: 26px 32px 52px; }
 .quiz-prompt { flex: 1; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 26px 0 24px; position: relative; z-index: 1; }
 .quiz-eyebrow { font-size: 12.5px; font-weight: 650; color: var(--muted); letter-spacing: 0.02em; }
 .quiz-word { margin-top: 9px; font-family: var(--font-serif); font-size: clamp(38px, 5.2vw, 58px); line-height: 1.16; font-weight: 700; letter-spacing: -0.03em; color: var(--ink); overflow-wrap: anywhere; max-width: 100%; }
+.cloze-frag-note { display: inline-flex; align-items: center; gap: 5px; margin-bottom: 8px; padding: 4px 9px; border-radius: 999px; background: #fff0d7; color: #8a5a12; font-size: 11px; font-weight: 650; line-height: 1.5; }
+.cloze-frag-note .icon { width: 12px; height: 12px; flex: none; }
 .quiz-ipa-line { display: inline-flex; align-items: center; gap: 7px; margin-top: 8px; font-size: 15px; color: var(--muted); font-family: "Segoe UI", Georgia, serif; }
 .quiz-speak { width: 34px; height: 34px; display: inline-grid; place-items: center; border-radius: 50%; background: var(--green-soft); color: var(--green); transition: 0.18s; }
 .quiz-speak:hover { background: var(--green); color: #fff; transform: scale(1.07); }

@@ -1,12 +1,17 @@
 /* =========================================================
    词阶 CET4·6 — application logic
-   Vanilla JS, no build step. All learning data stays in this browser.
+   Vanilla JS, no build step. Progress stays in this browser; online audio is optional.
    ========================================================= */
 (function () {
   'use strict';
 
   const WORDS = Array.isArray(window.CIJIE_DATA) ? window.CIJIE_DATA : [];
   const WORD_BY_ID = new Map(WORDS.map((w) => [w.id, w]));
+  const LEVEL_TOTALS = WORDS.reduce(function (totals, word) {
+    const key = word.l === 6 ? 'cet6' : 'cet4';
+    totals[key]++;
+    return totals;
+  }, { cet4: 0, cet6: 0 });
   const BOOKS = Array.isArray(window.CIJIE_BOOKS) ? window.CIJIE_BOOKS : [];
   const BOOK_BY_ID = new Map(BOOKS.map((book) => [book.id, book]));
   const WORD_BY_TEXT = new Map();
@@ -25,6 +30,9 @@
   const LETTERS = ['A', 'B', 'C', 'D'];
   const DAY_NAMES = ['日', '一', '二', '三', '四', '五', '六'];
   const HEAT_DAYS = 84;
+  const REPO_URL = 'https://github.com/laomuji1999/cijie-cet46';
+  const ISSUES_URL = REPO_URL + '/issues';
+  const LICENSE_URL = 'https://creativecommons.org/licenses/by-nc-sa/4.0/';
 
   const LEVELS = {
     all: { label: '全部', full: '四六级全部', short: '四六级', color: 'green' },
@@ -161,6 +169,18 @@
       .toLowerCase().trim().replace(/\s+/g, ' ');
   }
   function escapeRegExp(value) { return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+  function issueUrl(title, body) {
+    const params = [];
+    if (title) params.push('title=' + encodeURIComponent(title));
+    if (body) params.push('body=' + encodeURIComponent(body));
+    return REPO_URL + '/issues/new' + (params.length ? '?' + params.join('&') : '');
+  }
+  function wordIssueUrl(w) {
+    return issueUrl(
+      '[词条纠错] #' + w.id + ' · ' + w.w,
+      '词条 ID：' + w.id + '\n单词：' + w.w + '\n\n请描述问题（错误位置原文 → 建议改为）：\n\n'
+    );
+  }
 
   function highlightWord(text, word) {
     const raw = String(text || '');
@@ -199,7 +219,7 @@
       best: { timed: 0, survival: 0 },
       modeStats: {},
       books: {},
-      settings: { level: 'all', dailyNew: 10, accent: 'uk', sound: true }
+      settings: { level: 'all', dailyNew: 10, accent: 'uk', sound: true, onlineAudio: true }
     };
   }
 
@@ -212,6 +232,7 @@
     out.settings.dailyNew = NEW_PER_DAY.indexOf(Number(rawSettings.dailyNew)) >= 0 ? Number(rawSettings.dailyNew) : 10;
     out.settings.accent = rawSettings.accent === 'us' ? 'us' : 'uk';
     out.settings.sound = rawSettings.sound === false ? false : true;
+    out.settings.onlineAudio = rawSettings.onlineAudio === false ? false : true;
 
     if (raw.best && typeof raw.best === 'object') {
       out.best.timed = clampInt(raw.best.timed, 0, 100000, 0);
@@ -715,7 +736,7 @@
       '<div class="foot-strip">' +
         '<div class="facts">' +
           '<span><i></i><b>' + formatNumber(WORDS.length) + '</b> 个四六级词</span>' +
-          '<span><i></i>四级 <b>4,025</b> · 六级 <b>1,253</b></span>' +
+          '<span><i></i>四级 <b>' + formatNumber(LEVEL_TOTALS.cet4) + '</b> · 六级 <b>' + formatNumber(LEVEL_TOTALS.cet6) + '</b></span>' +
           '<span><i></i>当前范围 <b>' + formatNumber(counts.total) + '</b> 词</span>' +
         '</div>' +
         '<a href="#/stats">词库来源与许可 ' + icon('arrowUpRight', 'icon--sm') + '</a>' +
@@ -729,7 +750,7 @@
     return (
       '<div class="page">' +
         '<div class="page-head"><div><p class="eyebrow">PRACTICE ARENA</p><h1 class="page-title">练习场</h1>' +
-          '<p class="page-sub">八种玩法，只围绕一件事：把' + LEVELS[currentLevel()].full + '的单词记牢、用对。答错的词会自动进入错题本。</p></div></div>' +
+          '<p class="page-sub">' + PRACTICE_IDS.length + ' 种玩法，只围绕一件事：把' + LEVELS[currentLevel()].full + '的单词记牢、用对。答错的词会自动进入错题本。</p></div></div>' +
         '<div class="mode-grid">' + PRACTICE_IDS.map((id) => modeCardHtml(id, counts)).join('') + '</div>' +
         '<div class="guide-strip">' + icon('info') +
           '<span><b>怎么选？</b> 想快速认词：先玩「看英选义」和「看汉选英」；想记牢拼写：试试「拼写闯关」和「语境填空」；想检验手感：挑战「限时挑战」与「三命闯关」。答错会自动收进错题本，在「错题特训」里答对就能移出。</span>' +
@@ -771,6 +792,7 @@
         '<div class="lib-meta">' +
           '<span class="pill pill--cet' + w.l + '">' + levelLabel(w) + '</span>' +
           '<span class="pill pill--' + st + '">' + statusLabel(st) + '</span>' +
+          (w.frag ? '<span class="pill pill--fragment" title="例句为真题节选，不是完整句">片段例句</span>' : '') +
           (e && e.favorite ? '<span class="pill pill--favorite">' + icon('star', 'icon--sm') + ' 收藏</span>' : '') +
           (e && e.inWrong ? '<span class="pill pill--wrong">错题</span>' : '') +
         '</div>' +
@@ -1037,16 +1059,19 @@
         '</div>' +
         '<div class="stats-columns">' + heatCard + perfCard + '</div>' +
         '<section class="data-card" aria-label="数据备份">' +
-          '<div class="data-copy"><h2>数据备份</h2><p>学习进度保存在浏览器的 localStorage 里，不联网、不上传。换浏览器、换设备或清理缓存前，先导出一份备份文件。</p></div>' +
+          '<div class="data-copy"><h2>数据备份</h2><p>学习进度和设置只保存在当前浏览器的 localStorage 里，不会上传到服务器。只有使用在线真人发音时，所查单词才会发送给第三方词典；可在设置中关闭。换浏览器、换设备或清理缓存前，先导出一份备份文件。</p></div>' +
           '<div class="data-actions">' +
             '<button type="button" class="btn btn--soft" data-action="export-data">' + icon('download') + '导出备份</button>' +
             '<button type="button" class="btn btn--soft" data-action="import-data">' + icon('upload') + '导入备份</button>' +
             '<button type="button" class="btn btn--danger" data-action="request-reset">' + icon('trash') + '重置全部进度</button>' +
+            '<a class="btn btn--soft" href="' + ISSUES_URL + '" target="_blank" rel="noopener">' + icon('info') + '纠错反馈</a>' +
           '</div>' +
         '</section>' +
         '<details class="license-note"><summary>词库来源与许可</summary>' +
-          '<p>词表整理自 <b>CETVocabulary</b> 数据集：以《全国大学英语四、六级考试大纲（2016 年修订版）》基础词表为底本（5,278 词，其中六级 1,253 词），配套例句取自历年真题与公开语料。数据集以 <b>CC BY-NC-SA 4.0</b> 许可发布，仅供非商业学习使用；完整许可见随站的 <code>data/LICENSE-CETVocabulary.txt</code>。</p>' +
-          '<p>例句与翻译为第三方语料摘录，原权利归各自权利人所有；音标整理自有道词书及公开词典数据。若你是权利人并希望调整某条内容，请通过部署者提供的联系方式告知。</p>' +
+          '<p><b>作品名：</b>CETVocabulary 四六级词表与例句数据（以《全国大学英语四、六级考试大纲（2016 年修订版）》基础词表为底本，共 ' + formatNumber(WORDS.length) + ' 词）。<b>原作者 / 项目：</b><a href="https://github.com/exam-data/CETVocabulary" target="_blank" rel="noopener">exam-data/CETVocabulary</a>。<b>来源链接：</b><a href="https://github.com/exam-data/CETVocabulary" target="_blank" rel="noopener">github.com/exam-data/CETVocabulary</a>。</p>' +
+          '<p><b>许可协议：</b>原数据及本改编版本均按 <a href="' + LICENSE_URL + '" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a> 共享，仅供非商业学习使用；完整法律文本见随站的 <code>data/LICENSE-CETVocabulary.txt</code>，署名说明见 <code>data/NOTICE-CETVocabulary.md</code>。</p>' +
+          '<p><b>已作修改：</b>词阶对原始数据进行了校对、修订与补充，包括订正释义、例句、译文、分类与来源标注，统一部分重复例句的译文，并为真题节选增加片段提示；修订记录保存在 <code>校对资料/修订清单.json</code>。修改后的数据仍按 CC BY-NC-SA 4.0 共享。</p>' +
+          '<p>例句、翻译与音标等第三方内容原权利归各自权利人所有；若你是权利人并希望调整某条内容，请通过 <a href="' + ISSUES_URL + '" target="_blank" rel="noopener">项目 Issues</a> 联系我们。</p>' +
         '</details>' +
       '</div>'
     );
@@ -1090,6 +1115,7 @@
       '<span class="pill pill--' + st + '">' + statusLabel(st) + '</span>';
     if (e.favorite) tags += '<span class="pill pill--favorite">' + icon('star', 'icon--sm') + ' 已收藏</span>';
     if (e.inWrong) tags += '<span class="pill pill--wrong">错题</span>';
+    if (w.frag) tags += '<span class="pill pill--fragment" title="例句为真题节选，不是完整句">真题片段</span>';
     return (
       '<div class="modal-backdrop">' +
         '<div class="modal-sheet word-sheet" role="dialog" aria-modal="true" aria-labelledby="wordSheetTitle" tabindex="-1">' +
@@ -1105,11 +1131,13 @@
           '</div>' +
           '<div class="word-sheet-def"><div class="sheet-label">释义</div><p>' + escapeHtml(w.d) + '</p></div>' +
           '<div class="sheet-example">' +
-            '<div class="sheet-label">例句</div>' +
+            '<div class="sheet-label">例句' + (w.frag ? '<span class="frag-inline">真题节选 · 非完整句</span>' : '') + '</div>' +
             '<p class="en">' + escapeHtml(w.e) + '</p>' +
             '<p class="zh">' + escapeHtml(w.t) + '</p>' +
             '<span class="src">来源：' + escapeHtml(w.src || '公开语料') + '</span>' +
+            (w.frag ? '<span class="frag-note">' + icon('info', 'icon--sm') + '这是从真题中截取的语境片段，不是完整句子，请结合上下文理解用法。</span>' : '') +
           '</div>' +
+          '<a class="word-feedback-link" href="' + escapeAttr(wordIssueUrl(w)) + '" target="_blank" rel="noopener">' + icon('info', 'icon--sm') + '发现这个词有误？提交纠错反馈</a>' +
           '<div class="word-sheet-foot">' +
             '<span class="word-sheet-status">' + escapeHtml(entryStatusSentence(w, e)) + '</span>' +
             '<div class="sheet-actions">' +
@@ -1193,11 +1221,15 @@
               '<button type="button" class="switch" role="switch" aria-checked="' + (s.sound ? 'true' : 'false') + '" aria-label="音效与自动朗读" data-action="toggle-setting" data-key="sound"></button>' +
             '</div>' +
             '<div class="setting-row" style="margin-top:16px">' +
-              '<div class="setting-label"><strong>朗读口音</strong><span>优先播放词典自然发音，英式、美式可选；断网时自动切换为浏览器语音。</span></div>' +
+              '<div class="setting-label"><strong>朗读口音</strong><span>优先播放词典自然发音，英式、美式可选；关闭在线发音或断网时，自动切换为浏览器语音。</span></div>' +
               '<div class="segmented" role="group" aria-label="朗读口音">' +
                 '<button type="button" class="seg-btn' + (s.accent === 'uk' ? ' is-active' : '') + '" data-action="set-accent" data-accent="uk" aria-pressed="' + (s.accent === 'uk' ? 'true' : 'false') + '">英式</button>' +
                 '<button type="button" class="seg-btn' + (s.accent === 'us' ? ' is-active' : '') + '" data-action="set-accent" data-accent="us" aria-pressed="' + (s.accent === 'us' ? 'true' : 'false') + '">美式</button>' +
               '</div>' +
+            '</div>' +
+            '<div class="setting-row" style="margin-top:16px">' +
+              '<div class="setting-label"><strong>在线真人发音</strong><span>开启后，点击发音会把所查单词发送给第三方词典接口（dict.youdao.com）以获取音频；关闭后只使用浏览器自带语音，不请求在线音频。</span></div>' +
+              '<button type="button" class="switch" role="switch" aria-checked="' + (s.onlineAudio ? 'true' : 'false') + '" aria-label="在线真人发音" data-action="toggle-setting" data-key="onlineAudio"></button>' +
             '</div>' +
           '</div>' +
           '<div class="settings-group">' +
@@ -1208,7 +1240,7 @@
             '<div class="lan-status" id="lanStatus"><i></i><span>' + (publicHost ? '公网静态站点在线 · 可在手机或其他电脑打开' : '本机服务：检测中…') + '</span></div>' +
           '</div>' +
           '<div class="settings-group">' +
-            '<div class="settings-about"><span>词阶 CET4·6 <b>v1.1</b></span><span>共 <b>' + formatNumber(WORDS.length) + '</b> 词</span><span>数据源 <b>CETVocabulary</b></span><span>许可 <b>CC BY-NC-SA 4.0</b></span></div>' +
+            '<div class="settings-about"><span>词阶 CET4·6 <b>v1.2</b></span><span>共 <b>' + formatNumber(WORDS.length) + '</b> 词</span><span>数据源 <b>exam-data/CETVocabulary</b></span><span>许可 <b>CC BY-NC-SA 4.0</b></span></div>' +
           '</div>' +
           (active ? '' : '') +
         '</div>' +
@@ -1362,6 +1394,10 @@
       handled = true;
       speakWithSystemVoice(value, lang, token, notify);
     };
+    if (!state.settings.onlineAudio) {
+      useSystemVoice(true);
+      return;
+    }
     try {
       const audio = new Audio(url);
       audio.preload = 'auto';
@@ -1968,6 +2004,7 @@
     }
     return (
       '<p class="quiz-eyebrow">选出最适合横线的单词</p>' +
+      (word.frag ? '<p class="cloze-frag-note">' + icon('info', 'icon--sm') + ' 真题语境片段 · 原句为节选，不一定是完整句</p>' : '') +
       '<p class="cloze-sentence">' + sentenceHtml + '</p>' +
       (word.t ? '<p class="cloze-translation">译文：' + escapeHtml(word.t) + '</p>' : '')
     );
@@ -2008,7 +2045,7 @@
     let detail = '<b>' + escapeHtml(word.w) + '</b> · ' + escapeHtml(word.d);
     if (!correct && q.userAnswerLabel) detail += '<br>你的答案：' + escapeHtml(q.userAnswerLabel);
     if (session.mode === 'new' || !correct) {
-      detail += '<br>' + escapeHtml(word.e) + '<br>' + escapeHtml(word.t);
+      detail += '<br>' + (word.frag ? '<span class="frag-inline">真题片段</span> ' : '') + escapeHtml(word.e) + '<br>' + escapeHtml(word.t);
     }
     const xp = q.xpGained ? '<span class="feedback-xp">+' + q.xpGained + ' XP</span>' : '';
     const label = isLastQuestion(session) ? '查看结果' : '下一题';
@@ -3292,11 +3329,12 @@
       }
       case 'toggle-setting': {
         const key = el.dataset.key;
-        if (key !== 'sound') break;
-        state.settings.sound = !state.settings.sound;
+        if (key !== 'sound' && key !== 'onlineAudio') break;
+        state.settings[key] = !state.settings[key];
         saveState();
         repaintSettings('[data-action="toggle-setting"][data-key="' + key + '"]');
-        if (state.settings.sound) playTone(true);
+        if (key === 'sound' && state.settings.sound) playTone(true);
+        if (key === 'onlineAudio' && !state.settings.onlineAudio) cancelSpeech();
         break;
       }
       case 'set-accent': {
