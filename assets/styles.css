@@ -1239,7 +1239,7 @@ body.is-session .main { padding: 26px 32px 52px; }
     left: 0; right: 0; bottom: 0;
     z-index: 40;
     display: grid;
-    grid-template-columns: repeat(7, 1fr);
+    grid-template-columns: repeat(8, 1fr);
     padding: 7px 8px calc(7px + env(safe-area-inset-bottom));
     background: rgba(255, 253, 248, 0.94);
     backdrop-filter: blur(20px);
@@ -1873,7 +1873,7 @@ body.is-session .main { padding: 26px 32px 52px; }
 .rb-line.is-current .rb-line-play { background: var(--green); border-color: var(--green); color: #fff; }
 .rb-line.is-current .rb-line-play .icon path { fill: currentColor; }
 .rb-en { font-family: var(--font-serif); font-size: 20px; line-height: 1.75; color: #17231e; letter-spacing: 0.003em; overflow-wrap: break-word; }
-.rb-token { border-radius: 6px; padding: 1px 0; transition: background 0.16s, color 0.16s, box-shadow 0.16s; }
+.rb-token { border-radius: 6px; padding: 1px 0; transition: box-shadow 0.16s; }
 .rb-token--target { cursor: pointer; font: inherit; color: inherit; text-align: inherit; padding: 1px 3px; margin: 0 -1px; border-bottom: 1px dashed rgba(20, 102, 80, 0.46); background: linear-gradient(transparent 54%, rgba(216, 243, 108, 0.68) 54%); }
 .rb-token--target:hover { background: var(--green-soft); color: var(--green-dark); }
 .rb-token.is-speaking { background: var(--green) !important; color: #fff !important; border-bottom-color: transparent; box-shadow: 0 0 0 3px rgba(20, 102, 80, 0.13); }
@@ -1993,6 +1993,7 @@ body.is-reader .toast-root { bottom: 132px; }
 .rp-bar.is-playing .rp-now-label i { animation: pulseDot 1.2s ease-in-out infinite; }
 @keyframes pulseDot { 50% { opacity: 0.35; transform: scale(0.8); } }
 .rp-now-copy strong { margin-top: 2px; font-size: 14px; font-weight: 750; color: #fffdf6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rp-word-status { margin-top: 3px; max-width: min(48vw, 390px); font-size: 9.5px; line-height: 1.25; letter-spacing: 0.01em; color: rgba(216, 243, 108, 0.88); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .rp-count { flex: none; margin-left: 2px; font-size: 10.5px; letter-spacing: 0.08em; color: rgba(255, 252, 240, 0.5); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rp-progress-row { grid-area: progress; display: flex; align-items: center; gap: 9px; min-width: 0; }
 .rp-time { flex: none; min-width: 29px; font-size: 10px; color: rgba(255, 252, 240, 0.52); font-variant-numeric: tabular-nums; }
@@ -2043,8 +2044,9 @@ body.is-reader .toast-root { bottom: 132px; }
   .rp-controls { justify-content: center; }
   body.is-reader .topbar { display: none; }
   body.is-reader .bottom-nav { display: none; }
-  body.is-reader .main { padding: 14px 16px calc(198px + env(safe-area-inset-bottom)); }
-  body.is-reader .toast-root { bottom: calc(186px + env(safe-area-inset-bottom)); }
+  body.is-reader .main { padding: 14px 16px calc(220px + env(safe-area-inset-bottom)); }
+  body.is-reader .toast-root { bottom: calc(208px + env(safe-area-inset-bottom)); }
+  .rp-word-status { max-width: 70vw; }
   body.is-reader .rp-now-label { font-size: 9px; }
   .reader-back { background: var(--surface); }
 }

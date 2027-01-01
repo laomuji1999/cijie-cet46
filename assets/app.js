@@ -28,7 +28,7 @@
     if (key && !WORD_BY_TEXT.has(key)) WORD_BY_TEXT.set(key, word);
   });
   const STORE_KEY = 'cijie-cet-profile-v1';
-  const SITE_VERSION = '1.6';
+  const SITE_VERSION = '1.8';
   const PET = window.CIJIE_PET;
   const XP_PER_LEVEL = 120;
   const REVIEW_INTERVALS = [0, 1, 2, 4, 7, 15, 30, 60];
@@ -610,13 +610,14 @@
   let bookRaf = null;
   const bookPrefs = { autoplay: true, rate: 1, showZh: true };
 
-  const ROUTES = ['home', 'library', 'audiobooks', 'reader', 'practice', 'mistakes', 'pet', 'stats', 'session'];
+  const ROUTES = ['home', 'library', 'audiobooks', 'reader', 'practice', 'mistakes', 'aigirls', 'pet', 'stats', 'session'];
   const NAV_ITEMS = [
     { id: 'home', label: '首页', short: '首页', icon: 'home' },
     { id: 'library', label: '单词词库', short: '词库', icon: 'book' },
     { id: 'audiobooks', label: '有声书', short: '听书', icon: 'audiobook' },
     { id: 'practice', label: '练习场', short: '练词', icon: 'target' },
     { id: 'mistakes', label: '错题本', short: '错题', icon: 'rotate' },
+    { id: 'aigirls', label: 'AI 娘馆', short: '娘馆', icon: 'sparkles' },
     { id: 'pet', label: '大肥鱼', short: '鱼屋', icon: 'fish' },
     { id: 'stats', label: '学习数据', short: '数据', icon: 'chart' }
   ];
@@ -3424,11 +3425,12 @@
     const index = bookPlayer ? bookPlayer.index : 0;
     const line = book.lines[index] || book.lines[0];
     const member = book.cast.find((item) => item.id === (line ? line.speaker : '')) || { id: 'narrator', name: '旁白', tone: 'ink' };
+    const wordTotal = line ? ((line.marks && line.marks.length) || readerWordCount(line)) : 0;
     return (
       '<div class="rp-bar" id="readerPlayer" aria-label="有声书播放器">' +
         '<div class="rp-now">' +
           avatarHtml(member, 'rp-avatar') +
-          '<div class="rp-now-copy"><span class="rp-now-label" id="rpNowLabel"><i></i> 准备播放</span><strong id="rpSpeaker">' + escapeHtml(member.name) + '</strong></div>' +
+          '<div class="rp-now-copy"><span class="rp-now-label" id="rpNowLabel"><i></i> 准备播放</span><strong id="rpSpeaker">' + escapeHtml(member.name) + '</strong><span class="rp-word-status" id="rpWordStatus">逐词高亮 · 共 ' + wordTotal + ' 个词</span></div>' +
           '<span class="rp-count" id="rpIndex">' + pad2(index + 1) + ' / ' + pad2(book.lines.length) + '</span>' +
         '</div>' +
         '<div class="rp-progress-row">' +
@@ -3603,6 +3605,8 @@
     player.audio.playbackRate = bookPrefs.rate;
     if (player.audio.paused) player.playing = false;
     syncReaderPlayerUI();
+    syncReaderWordStatus(-1);
+    window.requestAnimationFrame(function () { revealReaderLine(player, safeIndex); });
     if (autoplay) playReaderAudio();
   }
 
@@ -3775,6 +3779,57 @@
     if (progress) progress.setAttribute('aria-valuenow', String(doneCount));
   }
 
+  function readerWordCount(line) {
+    return line ? (String(line.en || '').match(/[A-Za-z]+(?:['’][A-Za-z]+)*/g) || []).length : 0;
+  }
+
+  function syncReaderWordStatus(tokenIndex) {
+    const status = $('#rpWordStatus');
+    const player = bookPlayer;
+    if (!status || !player) return;
+    const book = BOOK_BY_ID.get(player.bookId);
+    const line = book ? book.lines[player.index] : null;
+    if (!line) return;
+    const total = (line.marks && line.marks.length) || readerWordCount(line);
+    if (!total) {
+      status.textContent = '本段暂无逐词时间轴';
+      return;
+    }
+    if (tokenIndex >= 0 && tokenIndex < total) {
+      const el = $('#readerLines .rb-line[data-line="' + player.index + '"] [data-token="' + tokenIndex + '"]');
+      const word = el ? el.textContent : '';
+      status.textContent = '读到 ' + (tokenIndex + 1) + ' / ' + total + (word ? ' · ' + word : ' 个词');
+    } else {
+      status.textContent = '逐词高亮 · 共 ' + total + ' 个词';
+    }
+  }
+
+  function revealReaderLine(player, index) {
+    if (bookPlayer !== player || !$('#readerLines')) return;
+    const el = $('#readerLines .rb-line[data-line="' + index + '"]');
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const compact = window.innerWidth <= 900;
+    const topSafe = compact ? 10 : 28;
+    const bottomSafe = window.innerHeight - (compact ? 232 : 172);
+    if (rect.top < topSafe || rect.top > bottomSafe - 70) {
+      const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      window.scrollTo({ top: Math.max(0, window.scrollY + rect.top - Math.max(topSafe, compact ? 12 : 36)), behavior: reduce ? 'auto' : 'smooth' });
+    }
+  }
+
+  function keepReaderWordVisible(el) {
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const compact = window.innerWidth <= 900;
+    const topSafe = compact ? 12 : 32;
+    const bottomSafe = window.innerHeight - (compact ? 232 : 172);
+    if (rect.top >= topSafe && rect.bottom <= bottomSafe) return;
+    const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const delta = rect.top < topSafe ? rect.top - topSafe - 18 : rect.bottom - bottomSafe + 28;
+    window.scrollBy({ top: delta, behavior: reduce ? 'auto' : 'smooth' });
+  }
+
   function updateReaderClockUI(currentTime, duration) {
     const player = bookPlayer;
     if (!player) return;
@@ -3834,8 +3889,11 @@
     if (!line) return;
     const marks = line.marks || [];
     let tokenIndex = -1;
+    // Hold the last spoken word during the small pauses between words and at
+    // the end of a line, so the reader never loses the visual position.
     for (let i = 0; i < marks.length; i++) {
-      if (currentTime >= marks[i][0] && currentTime < marks[i][1]) { tokenIndex = i; break; }
+      if (currentTime >= marks[i][0]) tokenIndex = i;
+      else break;
     }
     if (player.currentToken === tokenIndex) return;
     if (player.highlightedEl) {
@@ -3843,6 +3901,7 @@
       player.highlightedEl = null;
     }
     player.currentToken = tokenIndex;
+    syncReaderWordStatus(tokenIndex);
     if (tokenIndex < 0) return;
     const container = $('#readerLines');
     if (!container) return;
@@ -3850,6 +3909,7 @@
     if (el) {
       el.classList.add('is-speaking');
       player.highlightedEl = el;
+      keepReaderWordVisible(el);
     }
   }
 
@@ -3932,6 +3992,12 @@
     const main = $('#main');
     if (!main) return;
     releasePetScene();
+    if (window.CIJIE_AIGIRLS && typeof window.CIJIE_AIGIRLS.release === 'function') {
+      try { window.CIJIE_AIGIRLS.release(); } catch (err) { /* ignore 3D gallery disposal errors */ }
+    }
+    if (window.CIJIE_FISH_PLAY && typeof window.CIJIE_FISH_PLAY.release === 'function') {
+      try { window.CIJIE_FISH_PLAY.release(); } catch (err) { /* ignore fish overlay disposal errors */ }
+    }
     if (ui.route === 'reader') {
       if (!hasBookForRoute(activeBookId())) {
         releaseReaderPlayer();
@@ -3964,6 +4030,11 @@
         break;
       case 'practice': main.innerHTML = practicePageHtml(); break;
       case 'mistakes': main.innerHTML = mistakesPageHtml(); break;
+      case 'aigirls':
+        main.innerHTML = window.CIJIE_AIGIRLS
+          ? window.CIJIE_AIGIRLS.pageHtml()
+          : '<div class="page"><div class="empty-card"><h2>AI 娘馆暂时走丢了</h2><p>刷新页面再试一次吧。</p></div></div>';
+        break;
       case 'pet': main.innerHTML = petPageHtml(); break;
       case 'stats': main.innerHTML = statsPageHtml(); break;
       case 'session': renderSession(); break;
@@ -3972,6 +4043,12 @@
     if (ui.route === 'pet') {
       const stage = $('#petStage');
       if (stage) mountPetScene(stage, false);
+      if (window.CIJIE_FISH_PLAY && typeof window.CIJIE_FISH_PLAY.mount === 'function') {
+        try { window.CIJIE_FISH_PLAY.mount(); } catch (err) { /* overlay is an enhancement; the 3D pet stays usable */ }
+      }
+    }
+    if (ui.route === 'aigirls' && window.CIJIE_AIGIRLS && typeof window.CIJIE_AIGIRLS.mount === 'function') {
+      window.CIJIE_AIGIRLS.mount();
     }
   }
 
@@ -3988,6 +4065,10 @@
         location.replace('#/practice');
         return;
       }
+      // startSession already entered the view synchronously (while still
+      // inside the click gesture). Ignore the hashchange for that same
+      // transition so a first answer typed immediately is not wiped out.
+      if (ui.route === 'session') return;
       enterSessionView(activeSession);
       return;
     }
@@ -4426,6 +4507,7 @@
       if (Number.isFinite(value)) {
         try { player.audio.currentTime = value; } catch (err) { /* seeking before metadata is ready */ }
         updateReaderClockUI(value, player.audio.duration);
+        highlightReaderToken(value);
       }
       return;
     }
