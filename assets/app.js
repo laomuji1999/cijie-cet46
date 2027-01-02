@@ -17,7 +17,7 @@
     ? window.CIJIE_BOOK_INDEX.books
     : [];
   const BOOK_INDEX_BY_ID = new Map(BOOK_INDEX.map((book) => [book.id, book]));
-  const AUDIOBOOKS_FULL_URL = 'data/audiobooks.js?v=1.9';
+  const AUDIOBOOKS_FULL_URL = 'data/audiobooks.js?v=1.10';
   let BOOKS = [];
   let BOOK_BY_ID = new Map();
   let booksLoadState = 'idle';
@@ -28,7 +28,7 @@
     if (key && !WORD_BY_TEXT.has(key)) WORD_BY_TEXT.set(key, word);
   });
   const STORE_KEY = 'cijie-cet-profile-v1';
-const SITE_VERSION = '1.9';
+const SITE_VERSION = '1.10';
   const PET = window.CIJIE_PET;
   const XP_PER_LEVEL = 120;
   const REVIEW_INTERVALS = [0, 1, 2, 4, 7, 15, 30, 60];
@@ -50,7 +50,7 @@ const SITE_VERSION = '1.9';
     cet6: { label: '六级', full: '大学英语六级', short: '六级', color: 'purple' }
   };
 
-  const ALL_MODES = ['choice-en', 'choice-cn', 'spell', 'listen', 'cloze', 'timed', 'survival', 'wrongs', 'new', 'review'];
+  const ALL_MODES = ['choice-en', 'choice-cn', 'spell', 'listen', 'cloze', 'timed', 'survival', 'wrongs', 'new', 'review', 'practice'];
 
   const MODE_META = {
     'choice-en': { label: '看英选义', icon: 'eye', tint: 'green', desc: '看到英文单词，快速锁定中文释义', meta: ['10 题', '四选一'] },
@@ -62,7 +62,8 @@ const SITE_VERSION = '1.9';
     'survival': { label: '三命闯关', icon: 'heart', tint: 'teal', desc: '只有三条命，连对可以攒倍率，错三次就结束', meta: ['30 题', '三条命'] },
     'wrongs': { label: '错题特训', icon: 'rotate', tint: 'dark', desc: '把做错的词集中再练一遍，答对就能移出错题本', meta: ['最多 15 词', '答对移出'] },
     'new': { label: '今日新词', icon: 'sparkles', tint: 'green', desc: '', meta: [] },
-    'review': { label: '到期复习', icon: 'clock', tint: 'orange', desc: '', meta: [] }
+    'review': { label: '到期复习', icon: 'clock', tint: 'orange', desc: '', meta: [] },
+    'practice': { label: '单词特训', icon: 'target', tint: 'green', desc: '单独练一个词，不占用错题特训统计', meta: ['单词特训', '即时解析'] }
   };
 
   const PRACTICE_IDS = ['choice-en', 'choice-cn', 'spell', 'listen', 'cloze', 'timed', 'survival', 'wrongs'];
@@ -180,6 +181,42 @@ const SITE_VERSION = '1.9';
       .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
       .toLowerCase().trim().replace(/\s+/g, ' ');
   }
+  // 仅收录含义相同、在四六级写作中常见的英美拼写对，避免把 four/for 之类误判为等价。
+  const SPELLING_VARIANT_PAIRS = [
+    ['colour', 'color'], ['favour', 'favor'], ['favourite', 'favorite'], ['behaviour', 'behavior'],
+    ['neighbour', 'neighbor'], ['honour', 'honor'], ['labour', 'labor'], ['harbour', 'harbor'],
+    ['humour', 'humor'], ['rumour', 'rumor'], ['vapour', 'vapor'], ['flavour', 'flavor'],
+    ['endeavour', 'endeavor'], ['odour', 'odor'], ['valour', 'valor'],
+    ['centre', 'center'], ['metre', 'meter'], ['litre', 'liter'], ['theatre', 'theater'],
+    ['fibre', 'fiber'], ['calibre', 'caliber'], ['kilometre', 'kilometer'], ['centimetre', 'centimeter'], ['millimetre', 'millimeter'],
+    ['defence', 'defense'], ['offence', 'offense'], ['licence', 'license'], ['practise', 'practice'],
+    ['organise', 'organize'], ['realise', 'realize'], ['recognise', 'recognize'], ['apologise', 'apologize'],
+    ['criticise', 'criticize'], ['emphasise', 'emphasize'], ['specialise', 'specialize'], ['memorise', 'memorize'],
+    ['analyse', 'analyze'], ['catalogue', 'catalog'], ['dialogue', 'dialog'], ['analogue', 'analog'],
+    ['programme', 'program'], ['gramme', 'gram'], ['kilogramme', 'kilogram'], ['jewellery', 'jewelry'],
+    ['travelling', 'traveling'], ['travelled', 'traveled'], ['cancelled', 'canceled'], ['modelling', 'modeling'],
+    ['labelled', 'labeled'], ['grey', 'gray'], ['tyre', 'tire'], ['kerb', 'curb'], ['plough', 'plow'],
+    ['storey', 'story'], ['aluminium', 'aluminum'], ['cheque', 'check'], ['mould', 'mold'],
+    ['smoulder', 'smolder'], ['enrolment', 'enrollment'], ['fulfil', 'fulfill'], ['skilful', 'skillful'],
+    ['wilful', 'willful'], ['instalment', 'installment'], ['marvellous', 'marvelous']
+  ];
+  const SPELLING_VARIANTS = {};
+  SPELLING_VARIANT_PAIRS.forEach(([uk, us]) => { SPELLING_VARIANTS[uk] = us; SPELLING_VARIANTS[us] = uk; });
+  function spellingAnswers(wordText) {
+    const base = normalizeSpelling(wordText);
+    const stripped = base.replace(/^to\s+/, '');
+    const list = [base, stripped, base.replace(/[\s-]+/g, ''), stripped.replace(/[\s-]+/g, '')];
+    [stripped, stripped.replace(/[\s-]+/g, '')].forEach((form) => {
+      const variant = SPELLING_VARIANTS[form];
+      if (variant) list.push(variant, variant.replace(/[\s-]+/g, ''));
+    });
+    return Array.from(new Set(list));
+  }
+  function targetSpellings(wordText) {
+    const base = normalizeSpelling(wordText);
+    return Array.from(new Set([base, base.replace(/^to\s+/, ''), base.replace(/[\s-]+/g, '')]));
+  }
+  window.CIJIE_SPELLING = { answersFor: spellingAnswers, targetFor: targetSpellings, pairs: SPELLING_VARIANT_PAIRS };
   function escapeRegExp(value) { return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
   function issueUrl(title, body) {
     const params = [];
@@ -232,7 +269,7 @@ const SITE_VERSION = '1.9';
       modeStats: {},
       books: {},
       pet: PET.defaultPet(),
-      settings: { level: 'all', dailyNew: 10, accent: 'uk', sound: true, onlineAudio: true }
+      settings: { level: 'cet4', dailyNew: 10, accent: 'uk', sound: true, onlineAudio: true, gentleXp: false }
     };
   }
 
@@ -264,11 +301,12 @@ const SITE_VERSION = '1.9';
     if (!raw || typeof raw !== 'object') return out;
     out.xp = clampInt(raw.xp, 0, 100000000, 0);
     const rawSettings = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
-    out.settings.level = Object.prototype.hasOwnProperty.call(LEVELS, rawSettings.level) ? rawSettings.level : 'all';
+    out.settings.level = Object.prototype.hasOwnProperty.call(LEVELS, rawSettings.level) ? rawSettings.level : 'cet4';
     out.settings.dailyNew = NEW_PER_DAY.indexOf(Number(rawSettings.dailyNew)) >= 0 ? Number(rawSettings.dailyNew) : 10;
     out.settings.accent = rawSettings.accent === 'us' ? 'us' : 'uk';
     out.settings.sound = rawSettings.sound === false ? false : true;
     out.settings.onlineAudio = rawSettings.onlineAudio === false ? false : true;
+    out.settings.gentleXp = rawSettings.gentleXp === true;
 
     if (raw.best && typeof raw.best === 'object') {
       out.best.timed = clampInt(raw.best.timed, 0, 100000, 0);
@@ -294,6 +332,10 @@ const SITE_VERSION = '1.9';
           lastDay: isValidDay(e.lastDay) ? e.lastDay : null,
           inWrong: e.inWrong === true,
           lastResult: e.lastResult === 'correct' || e.lastResult === 'wrong' ? e.lastResult : null,
+          lastWrongType: typeof e.lastWrongType === 'string' ? e.lastWrongType : null,
+          recogCorrect: clampInt(e.recogCorrect, 0, 100000, 0),
+          listenCorrect: clampInt(e.listenCorrect, 0, 100000, 0),
+          spellCorrect: clampInt(e.spellCorrect, 0, 100000, 0),
           lastAnswer: clampInt(e.lastAnswer, 0, 9000000000000, 0)
         };
         if (entry.favorite || entry.wrong > 0 || entry.correct > 0 || entry.seenDay || entry.inWrong) out.progress[key] = entry;
@@ -369,7 +411,8 @@ const SITE_VERSION = '1.9';
       state.progress[key] = {
         favorite: false, wrong: 0, correct: 0, streak: 0, interval: 0,
         due: null, seenDay: null, lastDay: null, inWrong: false,
-        lastResult: null, lastAnswer: 0
+        lastResult: null, lastWrongType: null, recogCorrect: 0, listenCorrect: 0, spellCorrect: 0,
+        lastAnswer: 0
       };
     }
     return state.progress[key];
@@ -407,7 +450,7 @@ const SITE_VERSION = '1.9';
   const POS_LABELS = {
     n: 'n. 名词', v: 'v. 动词', adj: 'adj. 形容词', adv: 'adv. 副词',
     det: 'det. 限定词', pron: 'pron. 代词', prep: 'prep. 介词', conj: 'conj. 连词',
-    num: 'num. 数词', interj: 'interj. 感叹词', aux: 'aux. 助动词', modal: 'modal. 情态动词',
+    num: 'num. 数词', interj: 'interj. 感叹词', int: 'int. 感叹词', aux: 'aux. 助动词', modal: 'modal. 情态动词',
     phr: 'phr. 短语'
   };
   function wordPosCodes(word) {
@@ -423,6 +466,14 @@ const SITE_VERSION = '1.9';
     const ap = wordPosCodes(a);
     const bp = wordPosCodes(b);
     return ap.some((p) => bp.indexOf(p) >= 0);
+  }
+  function primaryPos(word) {
+    const codes = wordPosCodes(word);
+    return codes.length ? codes[0] : '';
+  }
+  function sharesPrimaryPos(a, b) {
+    const pa = primaryPos(a);
+    return !!pa && pa === primaryPos(b);
   }
   function countsForActive() {
     const counts = { total: 0, new: 0, learning: 0, mastered: 0, favorite: 0, wrong: 0, due: 0 };
@@ -524,14 +575,35 @@ const SITE_VERSION = '1.9';
     const learned = todayRow ? Math.max(0, todayRow.newWords || 0) : 0;
     return Math.min(state.settings.dailyNew, learned);
   }
-  function newRemainingToday() { return Math.max(0, state.settings.dailyNew - newDoneToday()); }
+  // 积压保护：到期词多时优先清账，避免“旧债没还完又加新债”。
+  function learningPacing() {
+    const daily = state.settings.dailyNew;
+    const rawLeft = Math.max(0, daily - newDoneToday());
+    const due = dueIdsActive().length;
+    let quota = rawLeft;
+    let reason = '';
+    if (due >= daily * 4) {
+      quota = 0;
+      reason = '到期复习已积压，今天先清旧词';
+    } else if (due >= daily * 2) {
+      quota = Math.floor(rawLeft / 2);
+      reason = '到期复习较多，今日新词已自动减半';
+    }
+    return { daily: daily, rawLeft: rawLeft, quota: quota, due: due, throttled: quota < rawLeft, reason: reason };
+  }
+  function newRemainingToday() { return learningPacing().quota; }
   function unseenIdsActive() {
+    // 只把真正需要学习的实词当作“新词”；the / be / of 等基础功能词不占用每日新词目标。
+    const basicWords = new Set(['the','a','an','be','am','is','are','was','were','been','being','it','its','of','to','in','on','at','for','and','or','but','as','by','from','this','that','these','those','he','she','they','we','you','i','his','her','their','our','your','my','me','him','them','us','not','no','yes','do','does','did','have','has','had','will','would','can','could','may','might','must','should','shall','there','here','what','who','which','when','where','why','how','with']);
     const ids = [];
     for (const w of activeWords()) {
       const e = state.progress[String(w.id)];
-      if (!e || !e.seenDay) ids.push(w.id);
+      if ((!e || !e.seenDay) && !basicWords.has(w.w.toLowerCase())) ids.push(w.id);
     }
-    return shuffle(ids);
+    // 词号整体按 CET 核心程度由前到后排列：先推进高频核心段；同段内随机，避免每天顺序雷同。
+    const sorted = ids.sort((a, b) => a - b);
+    const head = sorted.slice(0, Math.max(30, Math.min(80, sorted.length)));
+    return shuffle(head).concat(sorted.slice(head.length));
   }
   function wrongIdsActive() {
     const today = todayStr();
@@ -765,7 +837,8 @@ const SITE_VERSION = '1.9';
     const level = currentLevel();
     const dailyNew = state.settings.dailyNew;
     const newDone = newDoneToday();
-    const remaining = Math.max(0, dailyNew - newDone);
+    const pacing = learningPacing();
+    const remaining = pacing.quota;
     const newTake = Math.min(remaining, counts.new);
     const due = counts.due;
     const dueTake = Math.min(due, MAX_REVIEW);
@@ -774,7 +847,9 @@ const SITE_VERSION = '1.9';
     const offset = ringC * (1 - pct);
 
     let desc;
-    if (due > 0) {
+    if (pacing.throttled) {
+      desc = pacing.reason + '（待复习 ' + due + ' 个，今日基础额度 ' + dailyNew + ' 个）。先把旧词清一清，新词会学得更牢。';
+    } else if (due > 0) {
       desc = '有 ' + due + ' 个词到了复习时间。先花两分钟巩固，再认识 ' + newTake + ' 个新词，记忆会更牢。';
     } else if (newTake > 0) {
       desc = '今日还有 ' + newTake + ' 个新词等你认识。看、听、拼、用，一组题就把它们记下来。';
@@ -804,6 +879,7 @@ const SITE_VERSION = '1.9';
           '<span class="hero-kicker"><span class="dot"></span>' + greeting() + ' · ' + LEVELS[level].full + '词库</span>' +
           '<h1 id="heroTitle">今天，再拿下一组<span class="hl">好词</span>。</h1>' +
           '<p class="hero-desc">' + desc + '</p>' +
+          (pacing.throttled ? '<p class="pacing-note">' + icon('info', 'icon--sm') + ' ' + escapeHtml(pacing.reason) + '</p>' : '') +
           '<div class="hero-actions">' + primary + ghost + '</div>' +
           '<div class="hero-note"><span>' + icon('check') + '每日新词 ' + dailyNew + ' 个</span><span>' + icon('clock') + '到期自动复习</span><span>' + icon('shield') + '进度只存本机</span></div>' +
         '</div>' +
@@ -865,7 +941,8 @@ const SITE_VERSION = '1.9';
         '<a href="#/stats">词库来源与许可 ' + icon('arrowUpRight', 'icon--sm') + '</a>' +
       '</div>';
 
-    return '<div class="page">' + hero + homePetCardHtml() + modes + booksPromo + foot + '</div>';
+    // 先给学习内容让路：大肥鱼搬到练习和听书入口之后，不再抢占首屏。
+    return '<div class="page">' + hero + modes + booksPromo + '<div class="home-pet-zone">' + homePetCardHtml() + '</div>' + foot + '</div>';
   }
 
   /* ----------------------------- 大肥鱼的小屋 ----------------------------- */
@@ -1261,10 +1338,16 @@ const SITE_VERSION = '1.9';
 
   function practicePageHtml() {
     const counts = countsForActive();
+    const pacing = learningPacing();
     return (
       '<div class="page">' +
         '<div class="page-head"><div><p class="eyebrow">PRACTICE ARENA</p><h1 class="page-title">练习场</h1>' +
           '<p class="page-sub">' + PRACTICE_IDS.length + ' 种玩法，只围绕一件事：把' + LEVELS[currentLevel()].full + '的单词记牢、用对。答错的词会自动进入错题本。</p></div></div>' +
+        '<div class="pacing-strip' + (pacing.throttled ? ' is-throttled' : '') + '">' +
+          icon('sparkles', 'icon--sm') +
+          '<span>今日新词额度 <b>' + pacing.quota + ' / ' + pacing.daily + '</b>' + (pacing.throttled ? ' · ' + escapeHtml(pacing.reason) : ' · 到期复习 ' + pacing.due + ' 个') + '</span>' +
+          '<button type="button" class="pacing-link" data-action="open-settings">调整每日计划</button>' +
+        '</div>' +
         '<div class="mode-grid">' + PRACTICE_IDS.map((id) => modeCardHtml(id, counts)).join('') + '</div>' +
         '<div class="guide-strip">' + icon('info') +
           '<span><b>怎么选？</b> 想快速认词：先玩「看英选义」和「看汉选英」；想记牢拼写：试试「拼写闯关」和「语境填空」；想检验手感：挑战「限时挑战」与「三命闯关」。答错会自动收进错题本，在「错题特训」里答对就能移出。</span>' +
@@ -1482,6 +1565,12 @@ const SITE_VERSION = '1.9';
 
     const today = todayStr();
     const todayDate = dateFromDay(today);
+    const pacing = learningPacing();
+    const advice = counts.wrong > 0
+      ? '你有 ' + counts.wrong + ' 个错题在等复习。先做一组「错题特训」，答对后它们会移出错题本。'
+      : (pacing.throttled
+          ? '到期复习比新词更急。按首页提示先清旧词，新词额度会自动恢复。'
+          : (counts.new > 0 ? '旧词压力不大，可以按每日额度继续认识新词。' : '当前范围的新词已全部见过，接下来以复习和自由练习为主。'));
     const dow = (todayDate.getDay() + 6) % 7;
     const weekEnd = shiftDay(today, 6 - dow);
     const heatStart = shiftDay(weekEnd, -83);
@@ -1565,15 +1654,30 @@ const SITE_VERSION = '1.9';
             '<div class="xp-bar"><div class="xp-bar-track"><div class="xp-bar-fill" style="width:' + xp.percent + '%"></div></div>' +
               '<div class="xp-bar-note"><span>' + (xp.maxed ? '已达到最高等级 Lv.60' : '下一级 Lv.' + (xp.level + 1) + ' · 需要 ' + formatNumber(xp.threshold) + ' 词') + '</span><span>' + (xp.maxed ? '词阶宗师' : '还差 ' + formatNumber(xp.need) + ' 词') + '</span></div>' +
             '</div>' +
-            '<div class="xp-rules">答题奖励经验：答对 +4 / 答错 −3 · 新词首答 +2 · 到期复习答对 +2（累计不低于 0）。经验只作练习积分，等级由已掌握词数决定。</div>' +
+            '<div class="xp-rules">答题奖励经验：答对 +4 / 答错 ' + (state.settings.gentleXp ? '0（宽容模式）' : '−3') + ' · 新词首答 +2 · 到期复习答对 +2（累计不低于 0）。经验只作练习积分，等级由已掌握词数决定。</div>' +
           '</aside>' +
         '</div>' +
         '<div class="metric-grid">' +
           '<div class="metric-card"><div class="metric-label">' + icon('check') + '累计答题</div><div class="metric-value">' + formatNumber(totalAnswered) + '<small>次</small></div><div class="metric-note">答对 ' + formatNumber(totalCorrect) + ' 次</div></div>' +
-          '<div class="metric-card"><div class="metric-label">' + icon('flame') + '当前连续</div><div class="metric-value">' + streak.current + '<small>天</small></div><div class="metric-note">最长连续 ' + streak.longest + ' 天</div></div>' +
+          '<div class="metric-card"><div class="metric-label">' + icon('rotate') + '待清错题</div><div class="metric-value">' + formatNumber(counts.wrong) + '<small>词</small></div><div class="metric-note">到期复习 ' + formatNumber(counts.due) + ' 词</div></div>' +
           '<div class="metric-card"><div class="metric-label">' + icon('sparkles') + '今日新词</div><div class="metric-value">' + newDoneToday() + '<small>/ ' + dailyNew + '</small></div><div class="metric-note">' + (newDoneToday() >= dailyNew ? '今日新词目标已完成' : '今天还可以学 ' + Math.max(0, dailyNew - newDoneToday()) + ' 个') + '</div></div>' +
           '<div class="metric-card"><div class="metric-label">' + icon('star') + '当前收藏</div><div class="metric-value">' + formatNumber(counts.favorite) + '<small>词</small></div><div class="metric-note">错题本待清 ' + formatNumber(counts.wrong) + ' 词</div></div>' +
         '</div>' +
+        '<section class="stats-card stats-advice" aria-labelledby="adviceTitle">' +
+          '<div class="card-head"><h2 id="adviceTitle">' + icon('sparkles') + ' 接下来怎么学</h2><span class="sub">基于本机数据自动建议</span></div>' +
+          '<p class="advice-main">' + escapeHtml(advice) + '</p>' +
+          '<div class="advice-facts">' +
+            '<span><b>' + formatNumber(counts.due) + '</b> 待复习</span>' +
+            '<span><b>' + formatNumber(counts.wrong) + '</b> 错题待清</span>' +
+            '<span><b>' + formatNumber(counts.mastered) + '</b> 已掌握</span>' +
+            '<span><b>' + pacing.quota + ' / ' + pacing.daily + '</b> 今日新词额度</span>' +
+          '</div>' +
+          '<div class="advice-actions">' +
+            (counts.wrong > 0 ? '<button type="button" class="btn btn--soft btn--sm" data-action="navigate" data-route="mistakes">去错题本</button>' : '') +
+            (counts.due > 0 ? '<button type="button" class="btn btn--soft btn--sm" data-action="navigate" data-route="practice">去练习场</button>' : '') +
+            (!counts.wrong && !counts.due ? '<button type="button" class="btn btn--soft btn--sm" data-action="navigate" data-route="practice">自由练一组</button>' : '') +
+          '</div>' +
+        '</section>' +
         '<div class="stats-columns">' + heatCard + perfCard + '</div>' +
         '<section class="data-card" aria-label="数据备份">' +
           '<div class="data-copy"><h2>数据备份</h2><p>学习进度和设置只保存在当前浏览器的 localStorage 里，不会上传到服务器。只有使用在线真人发音时，所查单词才会发送给第三方词典；可在设置中关闭。换浏览器、换设备或清理缓存前，先导出一份备份文件。</p></div>' +
@@ -1587,7 +1691,7 @@ const SITE_VERSION = '1.9';
         '<details class="license-note"><summary>词库来源与许可</summary>' +
           '<p><b>作品名：</b>CETVocabulary 四六级词表与例句数据（以《全国大学英语四、六级考试大纲（2016 年修订版）》基础词表为底本，共 ' + formatNumber(WORDS.length) + ' 词）。<b>原作者 / 项目：</b><a href="https://github.com/exam-data/CETVocabulary" target="_blank" rel="noopener">exam-data/CETVocabulary</a>。<b>来源链接：</b><a href="https://github.com/exam-data/CETVocabulary" target="_blank" rel="noopener">github.com/exam-data/CETVocabulary</a>。</p>' +
           '<p><b>许可协议：</b>原数据及本改编版本均按 <a href="' + LICENSE_URL + '" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a> 共享，仅供非商业学习使用；完整法律文本见随站的 <code>data/LICENSE-CETVocabulary.txt</code>，署名说明见 <code>data/NOTICE-CETVocabulary.md</code>。</p>' +
-          '<p><b>已作修改：</b>词阶对原始数据进行了校对、修订与补充，包括订正释义、例句、译文、分类与来源标注，统一部分重复例句的译文，并为真题节选增加片段提示；修订记录保存在 <code>校对资料/修订清单.json</code>，v1.9 修正包说明见 <code>校对资料/修正说明-v1.9.md</code>。修改后的数据仍按 CC BY-NC-SA 4.0 共享。</p>' +
+          '<p><b>已作修改：</b>词阶对原始数据进行了校对、修订与补充，包括订正释义、例句、译文、分类与来源标注，统一部分重复例句的译文，并为真题节选增加片段提示；修订记录保存在 <code>校对资料/修订清单.json</code>，v1.10 评估修订说明见 <code>校对资料/修正说明-v1.10.md</code>。修改后的数据仍按 CC BY-NC-SA 4.0 共享。</p>' +
           '<p>例句、翻译与音标等第三方内容原权利归各自权利人所有；若你是权利人并希望调整某条内容，请通过 <a href="' + ISSUES_URL + '" target="_blank" rel="noopener">项目 Issues</a> 联系我们。</p>' +
         '</details>' +
       '</div>'
@@ -1621,6 +1725,12 @@ const SITE_VERSION = '1.9';
 
   function entryStatusSentence(w, e) {
     const parts = ['状态：' + statusLabel(statusFromEntry(e)), '答对 ' + e.correct + ' 次', '答错 ' + e.wrong + ' 次'];
+    const correctParts = [];
+    if (e.recogCorrect) correctParts.push('认词 ' + e.recogCorrect);
+    if (e.listenCorrect) correctParts.push('听音 ' + e.listenCorrect);
+    if (e.spellCorrect) correctParts.push('拼写 ' + e.spellCorrect);
+    if (correctParts.length) parts.push('答对分项：' + correctParts.join(' / '));
+    if (e.lastWrongType) parts.push('最近错在：' + (QUESTION_LABELS[e.lastWrongType] || '综合题'));
     if (e.due) parts.push('下次复习 ' + formatDue(e.due));
     return parts.join(' · ');
   }
@@ -1651,6 +1761,7 @@ const SITE_VERSION = '1.9';
             '<button type="button" class="word-sheet-sound" data-action="speak" data-id="' + w.id + '" aria-label="朗读单词 ' + escapeAttr(w.w) + '" title="朗读单词">' + icon('volume') + '</button>' +
           '</div>' +
           '<div class="word-sheet-def"><div class="sheet-label">释义</div><p>' + escapeHtml(w.d) + '</p></div>' +
+          (w.note ? '<div class="word-sheet-note"><div class="sheet-label">搭配与辨析</div><p>' + escapeHtml(w.note) + '</p></div>' : '') +
           '<div class="sheet-example">' +
             '<div class="sheet-label">例句' + (w.frag ? '<span class="frag-inline">真题节选 · 非完整句</span>' : '') + '</div>' +
             '<p class="en">' + escapeHtml(w.e) + '</p>' +
@@ -1785,6 +1896,10 @@ const SITE_VERSION = '1.9';
             '<div class="setting-row" style="margin-top:16px">' +
               '<div class="setting-label"><strong>在线真人发音</strong><span>开启后，点击发音会把所查单词发送给第三方词典接口（dict.youdao.com）以获取音频；关闭后只使用浏览器自带语音，不请求在线音频。</span></div>' +
               '<button type="button" class="switch" role="switch" aria-checked="' + (s.onlineAudio ? 'true' : 'false') + '" aria-label="在线真人发音" data-action="toggle-setting" data-key="onlineAudio"></button>' +
+            '</div>' +
+            '<div class="setting-row" style="margin-top:16px">' +
+              '<div class="setting-label"><strong>错题宽容模式</strong><span>关闭时保持答错 −3 XP；开启后答错不扣经验，页面会明确提示“本题 0 XP”。错题仍会进入错题本并安排复习。</span></div>' +
+              '<button type="button" class="switch" role="switch" aria-checked="' + (s.gentleXp ? 'true' : 'false') + '" aria-label="错题宽容模式" data-action="toggle-setting" data-key="gentleXp"></button>' +
             '</div>' +
           '</div>' +
           '<div class="settings-group">' +
@@ -2053,9 +2168,9 @@ const SITE_VERSION = '1.9';
     const seenWord = new Set([normalizeSpelling(word.w)]);
     const picked = [];
     const basePool = activeWords().filter((item) => item.id !== word.id && item.d !== word.d && normalizeSpelling(item.w) !== normalizeSpelling(word.w));
-    const samePosPool = wordPosCodes(word).length ? basePool.filter((item) => sharesPos(word, item)) : [];
-    const samePosAll = wordPosCodes(word).length
-      ? WORDS.filter((item) => item.id !== word.id && item.d !== word.d && normalizeSpelling(item.w) !== normalizeSpelling(word.w) && sharesPos(word, item))
+    const samePosPool = primaryPos(word) ? basePool.filter((item) => sharesPrimaryPos(word, item)) : [];
+    const samePosAll = primaryPos(word)
+      ? WORDS.filter((item) => item.id !== word.id && item.d !== word.d && normalizeSpelling(item.w) !== normalizeSpelling(word.w) && sharesPrimaryPos(word, item))
       : [];
     const nearIds = new Set((Array.isArray(word.near) ? word.near : []).map((id) => Number(id)));
     function takeFrom(list) {
@@ -2109,13 +2224,29 @@ const SITE_VERSION = '1.9';
   function chooseQuestionType(session, word) {
     if (session.mode === 'timed') return Math.random() < 0.55 ? 'choice-en' : 'choice-cn';
     if (session.mode === 'survival') {
-      const types = ['choice-en', 'choice-cn', 'listen'];
-      if (findClozeMatch(word.e, word.w)) types.push('cloze');
-      return pickRandom(types);
+      return Math.random() < 0.6 ? 'choice-en' : (Math.random() < 0.5 ? 'choice-cn' : 'listen');
     }
-    if (session.mode === 'review') return Math.random() < 0.6 ? 'choice-en' : 'choice-cn';
-    if (session.mode === 'new' || session.mode === 'wrongs') return 'choice-en';
-    return session.mode;
+    if (session.mode === 'practice' || (session.sourceOpts && session.sourceOpts.ids)) return 'choice-en';
+    if (['choice-en', 'choice-cn', 'spell', 'listen', 'cloze'].indexOf(session.mode) >= 0) return session.mode;
+    // 综合练习：认词、辨义、听音、拼写交替出现，避免只形成位置记忆。
+    const canSpell = /^[A-Za-z][A-Za-z'-]*$/.test(word.w) && word.w.length >= 4;
+    const canListen = word.w.length >= 3;
+    const entry = state.progress[String(word.id)];
+    const lastWrong = entry && entry.lastWrongType;
+    const table = session.mode === 'wrongs'
+      ? (lastWrong === 'spell'
+          ? [['spell', 45], ['listen', 20], ['choice-en', 20], ['choice-cn', 15]]
+          : [['choice-en', 35], ['choice-cn', 25], ['listen', 25], ['spell', 15]])
+      : (session.mode === 'review'
+          ? [['choice-en', 40], ['choice-cn', 25], ['listen', 20], ['spell', 15]]
+          : [['choice-en', 45], ['choice-cn', 30], ['listen', 15], ['spell', 10]]);
+    const pool = table.filter(([type]) => (type === 'spell' ? canSpell : type === 'listen' ? canListen : true));
+    let roll = Math.random() * pool.reduce((sum, pair) => sum + pair[1], 0);
+    for (const [type, weight] of pool) {
+      roll -= weight;
+      if (roll <= 0) return type;
+    }
+    return pool.length ? pool[pool.length - 1][0] : 'choice-en';
   }
 
   function timedQueue(session) {
@@ -2206,7 +2337,21 @@ const SITE_VERSION = '1.9';
     q.userAnswerLabel = String(userLabel == null ? '' : userLabel);
     q.multiplier = multiplier;
 
-    const outcome = applyAnswer(session, q, !!correct);
+    // 错后重答只检查是否真正订正：不重复扣分/加分，也不提前把错题移出错题本。
+    const retryOnly = !!q.isRetry;
+    const outcome = retryOnly
+      ? { xp: 0, xpDelta: 0, wasNew: false, wasDue: false }
+      : applyAnswer(session, q, !!correct);
+    // 计时/闯关不打断节奏；其他模式答错后在队尾补一次同词重试。
+    // 原题仍记为答错，但学习者必须把这个词再答对一次，避免看答案滑过去。
+    const retryModes = ['new', 'review', 'wrongs', 'practice'];
+    if (!correct && session.mode !== 'timed' && session.mode !== 'survival' &&
+        retryModes.indexOf(session.mode) >= 0 && !q.isRetry) {
+      if (!Array.isArray(session.retryAtIndices)) session.retryAtIndices = [];
+      session.retryAtIndices.push(session.queue.length);
+      session.queue.push(q.word);
+      session.total = session.queue.length;
+    }
     q.xpGained = outcome.xp;
     q.xpDelta = outcome.xpDelta;
     session.answered++;
@@ -2245,7 +2390,7 @@ const SITE_VERSION = '1.9';
     const today = todayStr();
     const wasNew = !entry.seenDay;
     const wasDue = !wasNew && !!entry.due && entry.due <= today;
-    let xpDelta = correct ? XP_RULES.correct : XP_RULES.wrong;
+    let xpDelta = correct ? XP_RULES.correct : (state.settings.gentleXp ? 0 : XP_RULES.wrong);
 
     if (wasNew) {
       entry.seenDay = today;
@@ -2259,6 +2404,10 @@ const SITE_VERSION = '1.9';
       entry.correct++;
       entry.streak++;
       entry.inWrong = false;
+      entry.lastWrongType = null;
+      if (question.type === 'choice-en' || question.type === 'choice-cn') entry.recogCorrect = Math.min(100000, (entry.recogCorrect || 0) + 1);
+      else if (question.type === 'listen') entry.listenCorrect = Math.min(100000, (entry.listenCorrect || 0) + 1);
+      else if (question.type === 'spell') entry.spellCorrect = Math.min(100000, (entry.spellCorrect || 0) + 1);
       if (wasDue) {
         const currentIndex = Math.max(0, REVIEW_INTERVALS.indexOf(entry.interval));
         entry.interval = Math.min(currentIndex + 1, REVIEW_INTERVALS.length - 1);
@@ -2272,6 +2421,7 @@ const SITE_VERSION = '1.9';
       entry.due = today;
       entry.inWrong = true;
       entry.lastResult = 'wrong';
+      entry.lastWrongType = question.type;
     }
     entry.lastDay = today;
     entry.lastAnswer = Date.now();
@@ -2373,6 +2523,7 @@ const SITE_VERSION = '1.9';
     if (session.mode === 'timed') trackRecent(session, word);
     const type = chooseQuestionType(session, word);
     session.current = makeQuestion(word, type, session);
+    session.current.isRetry = Array.isArray(session.retryAtIndices) && session.retryAtIndices.indexOf(session.index) >= 0;
     renderSession();
     autoSpeakCurrent(session);
   }
@@ -2399,7 +2550,12 @@ const SITE_VERSION = '1.9';
       if (input) input.focus();
       return;
     }
-    const correct = normalizeSpelling(value) === normalizeSpelling(q.word.w);
+    const normalized = normalizeSpelling(value);
+    const compact = normalized.replace(/[\s-]+/g, '');
+    const answers = spellingAnswers(q.word.w);
+    const targets = targetSpellings(q.word.w);
+    const correct = answers.indexOf(normalized) >= 0 || answers.indexOf(compact) >= 0;
+    q.spellingVariant = correct && targets.indexOf(normalized) < 0 && targets.indexOf(compact) < 0;
     answerCurrentQuestion(correct, value.trim(), null);
   }
 
@@ -2494,6 +2650,7 @@ const SITE_VERSION = '1.9';
       timerId: null,
       transitionTimer: null,
       recent: new Set(),
+      retryAtIndices: [],
       sourceOpts: options.ids ? { ids: options.ids.slice() } : null
     };
     activeSession = session;
@@ -2522,13 +2679,14 @@ const SITE_VERSION = '1.9';
   function quizTagsHtml(session, q) {
     const tags = [];
     if (q) tags.push('<span class="pill">' + (QUESTION_LABELS[q.type] || '练习') + '</span>');
+    if (q && q.isRetry) tags.push('<span class="pill pill--retry">再答一次</span>');
     tags.push('<span class="pill pill--cet' + (q && q.word.l === 6 ? '6' : '4') + '">' + (q ? levelLabel(q.word) : LEVELS[currentLevel()].label) + '</span>');
     return tags.join('');
   }
 
   function quizPromptHtml(q, session) {
     const word = q.word;
-    const speakButton = '<button type="button" class="quiz-speak" data-action="speak" data-id="' + word.id + '" aria-label="朗读 ' + escapeAttr(word.w) + '" title="朗读">' + icon('volume') + '</button>';
+    const speakButton = '<button type="button" class="quiz-speak" data-action="speak" data-id="' + word.id + '" aria-label="播放发音" title="播放发音">' + icon('volume') + '</button>';
 
     if (q.type === 'choice-en') {
       return (
@@ -2564,7 +2722,7 @@ const SITE_VERSION = '1.9';
         : '';
       return (
         '<p class="quiz-eyebrow">听发音，选出正确的中文释义</p>' +
-        '<button type="button" class="listen-play" data-action="replay-audio" aria-label="播放单词 ' + escapeAttr(word.w) + ' 的发音" title="点击播放">' + icon('volume') + '</button>' +
+        '<button type="button" class="listen-play" data-action="replay-audio" aria-label="播放发音" title="点击播放">' + icon('volume') + '</button>' +
         '<p class="listen-hint">' + icon('info') + ' 可以重复播放，不限次数</p>' +
         reveal
       );
@@ -2581,7 +2739,8 @@ const SITE_VERSION = '1.9';
       '<p class="quiz-eyebrow">选出最适合横线的单词</p>' +
       (word.frag ? '<p class="cloze-frag-note">' + icon('info', 'icon--sm') + ' 真题语境片段 · 原句为节选，不一定是完整句</p>' : '') +
       '<p class="cloze-sentence">' + sentenceHtml + '</p>' +
-      (word.t ? '<p class="cloze-translation">译文：' + escapeHtml(word.t) + '</p>' : '')
+      (q.answered && word.t ? '<p class="cloze-translation">译文：' + escapeHtml(word.t) + '</p>' : '')
+      + (!q.answered ? '<p class="cloze-hint">先根据上下文判断词义，作答后再显示整句译文。</p>' : '')
     );
   }
 
@@ -2606,7 +2765,7 @@ const SITE_VERSION = '1.9';
       return (
         '<button type="button" class="' + cls + '" data-option="' + index + '"' + (q.answered ? ' disabled' : '') + ' aria-label="选项 ' + LETTERS[index] + '：' + escapeAttr(label) + '">' +
           '<span class="option-key">' + LETTERS[index] + '</span>' +
-          (useWordOptions ? wordPosCodes(option).map((p) => '<span class="pos-tag option-pos">' + escapeHtml(p + '.') + '</span>').join('') : '') +
+          (useWordOptions && primaryPos(option) ? '<span class="pos-tag option-pos">' + escapeHtml(primaryPos(option) + '.') + '</span>' : '') +
           '<span class="option-text">' + escapeHtml(label) + '</span>' +
           '<span class="option-mark">' + mark + '</span>' +
         '</button>'
@@ -2620,6 +2779,8 @@ const SITE_VERSION = '1.9';
     const word = q.word;
     let detail = '<b>' + escapeHtml(word.w) + '</b> · ' + escapeHtml(word.d);
     if (!correct && q.userAnswerLabel) detail += '<br>你的答案：' + escapeHtml(q.userAnswerLabel);
+    if (q.spellingVariant) detail += '<br><span class="feedback-note">英美拼写变体也判正确；考试时请记得使用考纲词形「' + escapeHtml(word.w) + '」。</span>';
+    if (word.note) detail += '<br><span class="feedback-note">' + escapeHtml(word.note) + '</span>';
     if (session.mode === 'new' || !correct) {
       detail += '<br>' + (word.frag ? '<span class="frag-inline">真题片段</span> ' : '') + escapeHtml(word.e) + '<br>' + escapeHtml(word.t);
     }
@@ -2629,12 +2790,16 @@ const SITE_VERSION = '1.9';
     } else if (q.xpDelta < 0) {
       const floorNote = q.xpGained === 0 ? '（已扣至 0）' : (q.xpGained !== q.xpDelta ? '（实际 ' + q.xpGained + '）' : '');
       xp = '<span class="feedback-xp feedback-xp--penalty">−' + Math.abs(q.xpDelta) + ' XP' + floorNote + '</span>';
+    } else if (q.isRetry) {
+      xp = '<span class="feedback-xp feedback-xp--gentle">订正练习 · 不重复计分</span>';
+    } else if (!correct && state.settings.gentleXp) {
+      xp = '<span class="feedback-xp feedback-xp--gentle">宽容模式 · 本题 0 XP</span>';
     }
     const label = isLastQuestion(session) ? '查看结果' : '下一题';
     return (
       '<div class="feedback feedback--' + (correct ? 'correct' : 'wrong') + '" role="status">' +
         '<div class="feedback-icon">' + icon(correct ? 'check' : 'x') + '</div>' +
-        '<div class="feedback-copy"><strong>' + (correct ? '答对了' : '再记一遍') + xp + '</strong><p>' + detail + '</p></div>' +
+        '<div class="feedback-copy"><strong>' + (q.isRetry ? (correct ? '订正正确，记住它' : '再记一遍，别急') : (correct ? '答对了' : '再记一遍')) + xp + '</strong><p>' + detail + '</p></div>' +
         '<button type="button" class="feedback-next" data-action="next-question">' + label + icon('arrowRight') + '</button>' +
       '</div>'
     );
@@ -3007,7 +3172,7 @@ const SITE_VERSION = '1.9';
     return fallback || WORD_BY_TEXT.get(key) || null;
   }
 
-  const READER_GLOSSARY_URL = 'data/audiobooks-glossary.js?v=1.9';
+  const READER_GLOSSARY_URL = 'data/audiobooks-glossary.js?v=1.10';
   let readerGlossaryPromise = null;
   let readerLookupSeq = 0;
   const READER_IRREGULAR = {
@@ -3225,7 +3390,8 @@ const SITE_VERSION = '1.9';
 
   function audiobooksPageHtml() {
     const level = currentLevel();
-    const shown = BOOKS.filter((book) => level === 'all' || book.level === level);
+    // 听书是独立于背词范围的内容库：即使把每日新词收窄到四级，也保留整座书架。
+    const shown = BOOKS;
     const totalSeconds = shown.reduce((sum, book) => sum + bookTotalSeconds(book), 0);
     const totalLines = shown.reduce((sum, book) => sum + book.lines.length, 0);
     const doneLines = shown.reduce((sum, book) => sum + bookEntry(book.id).completed.length, 0);
@@ -3257,8 +3423,8 @@ const SITE_VERSION = '1.9';
     const shelf =
       '<section class="section ab-shelf" aria-labelledby="shelfTitle">' +
         '<div class="section-head"><div><h2 id="shelfTitle">有声书架</h2><p>' + (shown.length
-          ? '当前范围是「' + LEVELS[level].full + '」。挑一本，从第一段开始听。'
-          : '当前范围暂时还没有有声书，去右上角切换学习范围看看。') + '</p></div><span class="ab-shelf-mark">IMMERSIVE VOCAB</span></div>' +
+          ? '全书架 11 本都可以收听；背词范围「' + LEVELS[level].full + '」只影响练习出题，不影响听书。'
+          : '有声书架暂时还没有内容。') + '</p></div><span class="ab-shelf-mark">IMMERSIVE VOCAB</span></div>' +
         stats +
         (shown.length
           ? '<div class="ab-grid">' + shown.map(bookCardHtml).join('') + '</div>'
@@ -4204,8 +4370,12 @@ const SITE_VERSION = '1.9';
       case 'start-session': {
         const mode = el.dataset.mode;
         const opts = {};
-        if (rawId != null) opts.ids = [Number(rawId)];
-        startSession(mode, opts);
+        if (rawId != null) {
+          opts.ids = [Number(rawId)];
+          startSession('practice', opts);
+        } else {
+          startSession(mode, opts);
+        }
         break;
       }
       case 'pet-tab': {
@@ -4346,7 +4516,7 @@ const SITE_VERSION = '1.9';
       }
       case 'toggle-setting': {
         const key = el.dataset.key;
-        if (key !== 'sound' && key !== 'onlineAudio') break;
+        if (key !== 'sound' && key !== 'onlineAudio' && key !== 'gentleXp') break;
         state.settings[key] = !state.settings[key];
         saveState();
         repaintSettings('[data-action="toggle-setting"][data-key="' + key + '"]');
@@ -4391,7 +4561,7 @@ const SITE_VERSION = '1.9';
       case 'practice-word': {
         if (id == null) break;
         closeModal();
-        startSession('wrongs', { ids: [id] });
+        startSession('practice', { ids: [id] });
         break;
       }
       case 'remove-wrong': {
