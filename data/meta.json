@@ -1,14 +1,14 @@
 {
   "name": "词阶 CET4·6",
   "version": 2,
-  "contentVersion": "1.8",
-  "builtAt": "2027-01-01T06:44:00+00:00",
+  "contentVersion": "1.9",
+  "builtAt": "2027-01-02T05:58:00+00:00",
   "total": 5278,
   "cet4": 4025,
   "cet6": 1253,
   "clozeEligible": 4003,
   "repeatedDefinitions": 491,
-  "fragments": 775,
+  "fragments": 776,
   "errataEntries": 91,
   "errataIds": 87,
   "patchesApplied": 1036,
@@ -16,5 +16,6 @@
   "differingTranslations": 0,
   "source": "CETVocabulary · 全国大学英语四、六级考试大纲（2016 年修订版）基础词表",
   "license": "CC BY-NC-SA 4.0",
-  "corrections": "校对资料/修订清单.json"
+  "corrections": "校对资料/修订清单.json",
+  "correctionPack": "校对资料/修正说明-v1.9.md"
 }

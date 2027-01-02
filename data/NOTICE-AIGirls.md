@@ -2,16 +2,16 @@
 
 [返回图鉴](README.md)
 
-本馆收录非官方同人创作。厂商名称和商标归各自权利人所有。项目与这些厂商及画师没有官方合作关系。
+本馆收录非官方同人创作。厂商名称和商标归各自权利人所有。项目与这些厂商及画师没有官方合作关系。下表用于记录相关角色的原作出处；本站目前上线的是 ChatGPT、Claude、Gemini、Grok 四只标准版模型，DeepSeek 与 Qwen 暂未上线。
 
 **模型来源**：AI 娘馆的四只标准版 3D 模型（`chatgpt-classic.glb`、`gemini-classic.glb`、`claude-classic.glb`、`grok-classic.glb`）下载自 [dora2114/ai-girls-3d](https://github.com/dora2114/ai-girls-3d) 的 GitHub Releases，并依据该项目的 [NOTICE.md](https://github.com/dora2114/ai-girls-3d/blob/main/NOTICE.md) 保留署名与非商业使用范围。2D 立绘取自同一项目 `previews/*/00.webp` 的公开预览图。本站没有重新建模，也没有把 Q 版或小比例模型作为 3D 主展品。
 
 | 角色 | 原作与设计 | 作品位置 |
 | :--- | :--- | :--- |
-| DeepSeek 鲸鱼女仆 | [上善无形](https://space.bilibili.com/4456176)（鲸鱼娘原型）、[ZipZipPipe](https://www.pixiv.net/users/18604994)（DeepSeek 元素与女仆装设计） | [《AI娘化》](https://www.pixiv.net/artworks/148186519) · [《大AI和小AI们》约 5 秒](https://www.bilibili.com/video/BV1tE9XBbErS/?t=5) |
+| DeepSeek 鲸鱼女仆 | [上善无形](https://space.bilibili.com/4456176)（鲸鱼娘原型）、[ZipZipPipe](https://www.pixiv.net/users/18604994)（DeepSeek 元素与女仆装设计） | 暂未上线 · [《AI娘化》](https://www.pixiv.net/artworks/148186519) · [《大AI和小AI们》约 5 秒](https://www.bilibili.com/video/BV1tE9XBbErS/?t=5) |
 | ChatGPT 白龙娘 | [ZipZipPipe](https://www.pixiv.net/users/18604994)（AI 拟人形象设计） | [《AI娘化》](https://www.pixiv.net/artworks/148186519) · [《大AI和小AI们》约 23 秒](https://www.bilibili.com/video/BV1tE9XBbErS/?t=23) |
 | Claude 橙发大小姐 | [ZipZipPipe](https://www.pixiv.net/users/18604994)（AI 拟人形象设计） | [《AI娘化》](https://www.pixiv.net/artworks/148186519) · [《大AI和小AI们》约 17 秒](https://www.bilibili.com/video/BV1tE9XBbErS/?t=17) |
-| Qwen 蓝扇少女 | [ZipZipPipe](https://www.pixiv.net/users/18604994)（AI 拟人形象设计） | [《AI娘化》](https://www.pixiv.net/artworks/148186519) · [《大AI和小AI们》约 53 秒](https://www.bilibili.com/video/BV1tE9XBbErS/?t=53) |
+| Qwen 蓝扇少女 | [ZipZipPipe](https://www.pixiv.net/users/18604994)（AI 拟人形象设计） | 暂未上线 · [《AI娘化》](https://www.pixiv.net/artworks/148186519) · [《大AI和小AI们》约 53 秒](https://www.bilibili.com/video/BV1tE9XBbErS/?t=53) |
 | Gemini 星瞳猫娘 | [ZipZipPipe](https://www.pixiv.net/users/18604994)（AI 拟人形象设计） | [《AI娘化》](https://www.pixiv.net/artworks/148186519) · [《大AI和小AI们》约 11 秒](https://www.bilibili.com/video/BV1tE9XBbErS/?t=11) |
 | Grok 月冠少女 | [ZipZipPipe](https://www.pixiv.net/users/18604994)（AI 拟人形象设计） | [《AI娘化》](https://www.pixiv.net/artworks/148186519) · [《大AI和小AI们》约 29 秒](https://www.bilibili.com/video/BV1tE9XBbErS/?t=29) |
 

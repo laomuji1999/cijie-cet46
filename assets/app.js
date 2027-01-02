@@ -17,7 +17,7 @@
     ? window.CIJIE_BOOK_INDEX.books
     : [];
   const BOOK_INDEX_BY_ID = new Map(BOOK_INDEX.map((book) => [book.id, book]));
-  const AUDIOBOOKS_FULL_URL = 'data/audiobooks.js?v=1.6';
+  const AUDIOBOOKS_FULL_URL = 'data/audiobooks.js?v=1.9';
   let BOOKS = [];
   let BOOK_BY_ID = new Map();
   let booksLoadState = 'idle';
@@ -28,7 +28,7 @@
     if (key && !WORD_BY_TEXT.has(key)) WORD_BY_TEXT.set(key, word);
   });
   const STORE_KEY = 'cijie-cet-profile-v1';
-  const SITE_VERSION = '1.8';
+const SITE_VERSION = '1.9';
   const PET = window.CIJIE_PET;
   const XP_PER_LEVEL = 120;
   const REVIEW_INTERVALS = [0, 1, 2, 4, 7, 15, 30, 60];
@@ -1587,7 +1587,7 @@
         '<details class="license-note"><summary>词库来源与许可</summary>' +
           '<p><b>作品名：</b>CETVocabulary 四六级词表与例句数据（以《全国大学英语四、六级考试大纲（2016 年修订版）》基础词表为底本，共 ' + formatNumber(WORDS.length) + ' 词）。<b>原作者 / 项目：</b><a href="https://github.com/exam-data/CETVocabulary" target="_blank" rel="noopener">exam-data/CETVocabulary</a>。<b>来源链接：</b><a href="https://github.com/exam-data/CETVocabulary" target="_blank" rel="noopener">github.com/exam-data/CETVocabulary</a>。</p>' +
           '<p><b>许可协议：</b>原数据及本改编版本均按 <a href="' + LICENSE_URL + '" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a> 共享，仅供非商业学习使用；完整法律文本见随站的 <code>data/LICENSE-CETVocabulary.txt</code>，署名说明见 <code>data/NOTICE-CETVocabulary.md</code>。</p>' +
-          '<p><b>已作修改：</b>词阶对原始数据进行了校对、修订与补充，包括订正释义、例句、译文、分类与来源标注，统一部分重复例句的译文，并为真题节选增加片段提示；修订记录保存在 <code>校对资料/修订清单.json</code>。修改后的数据仍按 CC BY-NC-SA 4.0 共享。</p>' +
+          '<p><b>已作修改：</b>词阶对原始数据进行了校对、修订与补充，包括订正释义、例句、译文、分类与来源标注，统一部分重复例句的译文，并为真题节选增加片段提示；修订记录保存在 <code>校对资料/修订清单.json</code>，v1.9 修正包说明见 <code>校对资料/修正说明-v1.9.md</code>。修改后的数据仍按 CC BY-NC-SA 4.0 共享。</p>' +
           '<p>例句、翻译与音标等第三方内容原权利归各自权利人所有；若你是权利人并希望调整某条内容，请通过 <a href="' + ISSUES_URL + '" target="_blank" rel="noopener">项目 Issues</a> 联系我们。</p>' +
         '</details>' +
       '</div>'
@@ -3007,7 +3007,7 @@
     return fallback || WORD_BY_TEXT.get(key) || null;
   }
 
-  const READER_GLOSSARY_URL = 'data/audiobooks-glossary.js?v=1.6';
+  const READER_GLOSSARY_URL = 'data/audiobooks-glossary.js?v=1.9';
   let readerGlossaryPromise = null;
   let readerLookupSeq = 0;
   const READER_IRREGULAR = {
